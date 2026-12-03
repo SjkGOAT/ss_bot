@@ -1,2 +1,5 @@
 .env
 .venv/*
+cogs/__pycache__/
+data/
+tests/__pycache__/
