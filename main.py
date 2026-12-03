@@ -13,22 +13,25 @@ class Bot(commands.Bot):
         intents.message_content = True
 
         super().__init__(
-            command_prefix="!",
-            intents=intents
+            command_prefix="ss!",
+            intents=intents,
+            help_command=None,
         )
 
     async def setup_hook(self):
         await self.load_extension("cogs.utilities")
+        await self.load_extension("cogs.moderation")
+        await self.load_extension("cogs.help")
         await self.tree.sync()
 
-
+# defines the bot variable and initializes it with the Bot class
 bot = Bot()
 
-
+# handles the event that occurs when the bot is ready
 @bot.event
 async def on_ready():
     print(f"Synced {len(bot.tree.get_commands())} commands.")
     print(f"Successfully logged in as {bot.user}")
 
-
+# required to run the bot
 bot.run(os.getenv("DISCORD_TOKEN"))

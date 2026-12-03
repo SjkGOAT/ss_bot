@@ -196,6 +196,16 @@ class Utility(commands.Cog):
             embed=embed
         )
 
-
+    @app_commands.command(name="avatar", description="Get the avatar of a user.")
+    @app_commands.describe(user="The user to get the avatar of.")
+    async def avatar(self, interaction: discord.Interaction, user: discord.User):
+        embed = discord.Embed(
+            title=f"{user}'s Avatar",
+            color=discord.Color.blurple()
+        )
+        if user.avatar:
+            embed.set_image(url=user.avatar.url)
+        await interaction.response.send_message(embed=embed)
+        
 async def setup(bot):
     await bot.add_cog(Utility(bot))
