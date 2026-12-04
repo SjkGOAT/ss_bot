@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
 import time
 import unicodedata
 import weakref
@@ -17,6 +16,7 @@ from collections import deque
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
+from cogs.json_store import JsonDocumentStore
 
 logger = logging.getLogger(__name__)
 
@@ -80,49 +80,34 @@ GATE_PERMISSIONS = (
 
 class SecurityStore:
     def __init__(self, path):
-        if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(str(path), timeout=5)
-        self.connection.execute("PRAGMA journal_mode=WAL")
-        self.connection.execute(
-            "CREATE TABLE IF NOT EXISTS security_state "
-            "(guild_id INTEGER, kind TEXT, key TEXT, value TEXT NOT NULL, "
-            "PRIMARY KEY (guild_id, kind, key))"
-        )
-        self.connection.commit()
+        self.database = JsonDocumentStore(path, {"version": 1, "security_state": {}})
 
     def get_state(self, guild_id, kind, key):
-        row = self.connection.execute(
-            "SELECT value FROM security_state WHERE guild_id=? AND kind=? AND key=?",
-            (guild_id, kind, str(key)),
-        ).fetchone()
-        return json.loads(row[0]) if row else None
+        with self.database.document() as document:
+            return document["security_state"].get(str(guild_id), {}).get(kind, {}).get(str(key))
 
     def set_state(self, guild_id, kind, key, value):
-        with self.connection:
-            self.connection.execute(
-                "INSERT INTO security_state VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(guild_id, kind, key) DO UPDATE SET value=excluded.value",
-                (guild_id, kind, str(key), json.dumps(value)),
-            )
+        with self.database.document(write=True) as document:
+            guild = document["security_state"].setdefault(str(guild_id), {})
+            guild.setdefault(kind, {})[str(key)] = value
 
     def delete_state(self, guild_id, kind, key):
-        with self.connection:
-            self.connection.execute(
-                "DELETE FROM security_state WHERE guild_id=? AND kind=? AND key=?",
-                (guild_id, kind, str(key)),
-            )
+        with self.database.document(write=True) as document:
+            guild = document["security_state"].get(str(guild_id), {})
+            entries = guild.get(kind, {})
+            entries.pop(str(key), None)
+            if not entries:
+                guild.pop(kind, None)
+            if not guild:
+                document["security_state"].pop(str(guild_id), None)
 
     def states(self, guild_id, kind):
-        return [
-            (key, json.loads(value)) for key, value in self.connection.execute(
-                "SELECT key, value FROM security_state WHERE guild_id=? AND kind=?",
-                (guild_id, kind),
-            ).fetchall()
-        ]
+        with self.database.document() as document:
+            values = document["security_state"].get(str(guild_id), {}).get(kind, {})
+            return list(values.items())
 
     def close(self):
-        self.connection.close()
+        self.database.close()
 
 
 class VerificationModal(discord.ui.Modal):
@@ -871,7 +856,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
-        path = os.getenv("SECURITY_DATABASE") or Path(__file__).resolve().parent.parent / "data" / "security.sqlite3"
+        path = os.getenv("SECURITY_JSON_DATABASE") or Path(__file__).resolve().parent.parent / "data" / "bot.json"
         self.store = SecurityStore(path)
         self._settings = {}
         self._member_locks = weakref.WeakValueDictionary()
@@ -995,7 +980,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         channels = [channel for channel in (guild.channels if channels is None else channels) if not isinstance(channel, discord.CategoryChannel)]
         for channel in channels:
             current = channel.overwrites_for(member)
-            overwrite = copy.copy(current)
+            overwrite = copy.deepcopy(current)
             visible = mode == "pending" and channel.id == config["verification_channel"]
             for name in GATE_PERMISSIONS:
                 setattr(overwrite, name, False)

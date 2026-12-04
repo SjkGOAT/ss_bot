@@ -7,7 +7,6 @@ load_dotenv()
 
 # class to define bot's objects and initialize the variable "self"
 class Bot(commands.Bot):
-
     def __init__(self):
         intents = discord.Intents.default()
         intents.message_content = True
@@ -19,11 +18,13 @@ class Bot(commands.Bot):
             command_prefix="ss!",
             intents=intents,
             help_command=None,
+            activity=discord.Game(name='ss!help | /help'),
         )
 
     async def setup_hook(self):
         await self.load_extension("cogs.utilities")
         await self.load_extension("cogs.moderation")
+        await self.load_extension("cogs.economy")
         await self.load_extension("cogs.security")
         await self.load_extension("cogs.help")
         await self.tree.sync()

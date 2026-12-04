@@ -16,7 +16,7 @@ from cogs.security import DEFAULTS, Security, SecurityStore
 class StoreTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / "security.sqlite3"
+        self.path = Path(self.directory.name) / "security.json"
         self.store = SecurityStore(self.path)
 
     def tearDown(self):
@@ -216,7 +216,7 @@ class AutoModerationTests(unittest.IsolatedAsyncioTestCase):
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         bot = SimpleNamespace(user=SimpleNamespace(id=90), guilds=[])
-        with patch.dict("os.environ", {"SECURITY_DATABASE": ":memory:"}):
+        with patch.dict("os.environ", {"SECURITY_JSON_DATABASE": ":memory:"}):
             self.cog = Security(bot)
         self.config = self.cog.settings(1)
         self.config.update(enabled=True, verification=True, quarantine_role=44)
