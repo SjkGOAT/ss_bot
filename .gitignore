@@ -4,3 +4,5 @@ __pycache__/
 cogs/__pycache__/
 data/
 tests/__pycache__/
+dashboard/__pycache__/
+configs/
