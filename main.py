@@ -26,6 +26,7 @@ class Bot(commands.Bot):
         await self.load_extension("cogs.moderation")
         await self.load_extension("cogs.economy")
         await self.load_extension("cogs.security")
+        await self.load_extension("cogs.tickets")
         await self.load_extension("cogs.help")
         await self.tree.sync()
 
