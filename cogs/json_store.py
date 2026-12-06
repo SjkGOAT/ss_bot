@@ -7,11 +7,10 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-
 _PATH_LOCKS = {}
 _PATH_LOCKS_GUARD = threading.Lock()
 
-# entire JSON storing functions
+
 class JsonDocumentStore:
     def __init__(self, path, defaults):
         self.path = str(path)
@@ -52,7 +51,9 @@ class JsonDocumentStore:
 
     def _apply_defaults(self, document):
         if not isinstance(document, dict):
-            raise ValueError(f"JSON data in {self.path} must have an object at its root.")
+            raise ValueError(
+                f"JSON data in {self.path} must have an object at its root."
+            )
         for key, value in self.defaults.items():
             document.setdefault(key, copy.deepcopy(value))
 
@@ -65,7 +66,9 @@ class JsonDocumentStore:
         except json.JSONDecodeError as error:
             raise ValueError(f"JSON data in {self.path} is invalid.") from error
         if not isinstance(document, dict):
-            raise ValueError(f"JSON data in {self.path} must have an object at its root.")
+            raise ValueError(
+                f"JSON data in {self.path} must have an object at its root."
+            )
         return document
 
     def _write(self, document):
@@ -73,8 +76,12 @@ class JsonDocumentStore:
             prefix=f".{self.file_path.name}.", suffix=".tmp", dir=self.file_path.parent
         )
         try:
-            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as destination:
-                json.dump(document, destination, ensure_ascii=False, separators=(",", ":"))
+            with os.fdopen(
+                descriptor, "w", encoding="utf-8", newline="\n"
+            ) as destination:
+                json.dump(
+                    document, destination, ensure_ascii=False, separators=(",", ":")
+                )
                 destination.write("\n")
                 destination.flush()
                 os.fsync(destination.fileno())

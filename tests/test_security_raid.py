@@ -72,7 +72,9 @@ class SecurityRaidTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_join_burst_quarantines_entire_detected_cohort(self):
         members = {member_id: self.member(member_id) for member_id in (10, 11, 12)}
-        self.cog.resolve_member.side_effect = lambda guild, member_id: members.get(member_id)
+        self.cog.resolve_member.side_effect = lambda guild, member_id: members.get(
+            member_id
+        )
         for member_id in members:
             await self.cog.on_member_join(members[member_id])
         self.assertEqual(
@@ -109,7 +111,9 @@ class SecurityRaidTests(unittest.IsolatedAsyncioTestCase):
         self.cog._raid_quarantine = AsyncMock(side_effect=quarantine)
         self.cog.store.set_state(1, "pending", 30, {"joined": time.time() - 120})
         await self.cog._security_maintenance()
-        self.cog._raid_quarantine.assert_awaited_once_with(member, "Verification deadline expired")
+        self.cog._raid_quarantine.assert_awaited_once_with(
+            member, "Verification deadline expired"
+        )
         self.assertIsNone(self.cog.store.get_state(1, "pending", 30))
         self.assertIsNotNone(self.cog.store.get_state(1, "quarantine", 30))
 
@@ -127,7 +131,9 @@ class SecurityRaidTests(unittest.IsolatedAsyncioTestCase):
         self.cog._automod_violation = AsyncMock()
         for message_id, channel_id in enumerate((20, 21, 22)):
             await self.cog._check_security_message(
-                self.message(message_id, f"payload-{message_id}", channel_id, webhook_id=555)
+                self.message(
+                    message_id, f"payload-{message_id}", channel_id, webhook_id=555
+                )
             )
         self.cog._automod_violation.assert_awaited_once()
         self.assertEqual(self.cog._automod_violation.await_args.args[1], "message spam")
@@ -149,7 +155,9 @@ class SecurityRaidTests(unittest.IsolatedAsyncioTestCase):
         await self.cog.on_raw_message_edit(payload)
         channel.fetch_message.assert_awaited_once_with(message.id)
         self.cog._automod_violation.assert_awaited_once()
-        self.assertEqual(self.cog._automod_violation.await_args.args[1], "Discord invite links")
+        self.assertEqual(
+            self.cog._automod_violation.await_args.args[1], "Discord invite links"
+        )
 
 
 if __name__ == "__main__":

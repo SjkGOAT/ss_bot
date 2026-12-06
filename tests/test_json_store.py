@@ -29,7 +29,9 @@ class JsonStoreTests(unittest.TestCase):
             reopened_security = SecurityStore(self.path)
             try:
                 self.assertEqual(reopened_economy.get_account(1, 10)["wallet"], 1000)
-                self.assertEqual(reopened_security.get_state(1, "pending", 10), {"joined": 123})
+                self.assertEqual(
+                    reopened_security.get_state(1, "pending", 10), {"joined": 123}
+                )
             finally:
                 reopened_economy.close()
                 reopened_security.close()
@@ -48,13 +50,17 @@ class JsonStoreTests(unittest.TestCase):
         instances = (first, second)
         try:
             with ThreadPoolExecutor(max_workers=8) as executor:
-                results = list(executor.map(
-                    lambda item: instances[item[0] % 2].claim_daily(
-                        1, 10, item[0] + 100, now=1_700_000_000
-                    ),
-                    enumerate(range(8)),
-                ))
-            self.assertEqual(sum(result["status"] == "claimed" for result in results), 1)
+                results = list(
+                    executor.map(
+                        lambda item: instances[item[0] % 2].claim_daily(
+                            1, 10, item[0] + 100, now=1_700_000_000
+                        ),
+                        enumerate(range(8)),
+                    )
+                )
+            self.assertEqual(
+                sum(result["status"] == "claimed" for result in results), 1
+            )
             self.assertEqual(first.get_account(1, 10)["wallet"], 1100)
         finally:
             first.close()

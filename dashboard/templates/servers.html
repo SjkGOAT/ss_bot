@@ -1,0 +1,186 @@
+﻿<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Choose a Discord server to manage with SSupport, or invite the bot to a new community."
+    />
+    <title>Your servers · SSupport</title>
+    <link rel="icon" type="image/png" href="{{ url_for('brand_logo') }}" />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='dashboard.css') }}"
+    />
+    <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='servers.js') }}" defer></script>
+  </head>
+  <body class="servers-page">
+    <a class="skip-link" href="#servers-main">Skip to your servers</a>
+    <svg
+      class="icon-library"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M5 12h14m-5-5 5 5-5 5" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="7" />
+        <path d="m15 15 6 6" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 7v5h-5M4 17v-5h5" />
+        <path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1" />
+      </symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24">
+        <path d="M10 4H4v16h6m3-8h8m-4-4 4 4-4 4" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path
+          d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"
+        />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </symbol>
+    </svg>
+    <header class="home-header">
+      <div class="home-container home-nav">
+        <a class="brand" href="/" aria-label="SSupport home"
+          ><img
+            class="brand-logo"
+            src="{{ url_for('brand_logo') }}"
+            alt="SSupport logo"
+          />SSupport</a
+        ><span class="servers-header-label">YOUR WORKSPACE</span>
+        <div class="servers-account">
+          <label class="theme-control"
+            ><svg class="icon" aria-hidden="true"><use href="#i-sun" /></svg
+            ><select data-theme-select aria-label="Color theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select></label
+          >
+          <div
+            id="servers-user-avatar"
+            class="avatar user-avatar"
+            aria-hidden="true"
+          >
+            ?
+          </div>
+          <div class="servers-account-copy">
+            <strong id="servers-user-name">Discord account</strong
+            ><span id="servers-user-handle">Loading your servers</span>
+          </div>
+          <button
+            id="servers-logout"
+            class="icon-button"
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <svg class="icon"><use href="#i-exit" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="servers-main" class="home-container servers-main">
+      <div class="servers-heading">
+        <div>
+          <span class="home-kicker">YOUR COMMUNITIES, TOGETHER</span>
+          <h1>Choose your server.</h1>
+          <p>Open a workspace, or bring SSupport to somewhere new.</p>
+        </div>
+        <button id="servers-refresh" class="button secondary">
+          <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg
+          >Refresh servers
+        </button>
+      </div>
+      <div id="servers-error" class="notice error" role="alert" hidden></div>
+      <div class="servers-toolbar">
+        <div class="servers-filters" role="group" aria-label="Filter servers">
+          <button
+            class="server-filter active"
+            data-server-filter="all"
+            aria-pressed="true"
+          >
+            All servers<span id="servers-count-all">0</span></button
+          ><button
+            class="server-filter"
+            data-server-filter="manage"
+            aria-pressed="false"
+          >
+            Ready to manage<span id="servers-count-manage">0</span></button
+          ><button
+            class="server-filter"
+            data-server-filter="invite"
+            aria-pressed="false"
+          >
+            Invite SSupport<span id="servers-count-invite">0</span>
+          </button>
+        </div>
+        <div class="servers-search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg
+          ><input
+            id="servers-search"
+            type="search"
+            placeholder="Find a server…"
+            aria-label="Find a server"
+          />
+        </div>
+      </div>
+      <div id="servers-loading" class="loading-state" role="status">
+        <span class="spinner"></span>Loading your Discord servers…
+      </div>
+      <p id="servers-result-count" class="sr-only" role="status"></p>
+      <div id="servers-grid" class="servers-grid"></div>
+      <section id="servers-empty" class="empty-state" hidden>
+        <svg class="empty-icon icon" aria-hidden="true">
+          <use href="#i-grid" />
+        </svg>
+        <h2 id="servers-empty-title">No servers to show yet</h2>
+        <p id="servers-empty-text">
+          Servers connected to your Discord account will appear here.
+        </p>
+        <button id="servers-empty-reset" class="button secondary" hidden>
+          Show all servers
+        </button>
+      </section>
+      <div class="servers-explanation">
+        <span class="server-help-number">i</span>
+        <p>
+          <strong>A workspace for each community.</strong> You can manage
+          servers where you own the server or have Administrator permission and
+          SSupport is installed. Invitations open Discord in a new tab. Return
+          here and refresh after adding the bot.
+        </p>
+      </div>
+    </main>
+    <footer class="home-footer">
+      <div class="home-container">
+        <a class="brand" href="/" aria-label="SSupport home"
+          ><img
+            class="brand-logo"
+            src="{{ url_for('brand_logo') }}"
+            alt="SSupport logo"
+          />SSupport</a
+        >
+        <p>For the people behind the server.</p>
+        <nav class="policy-links" aria-label="Legal">
+          <a href="/terms">Terms of Service</a
+          ><a href="/privacy">Privacy Policy</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

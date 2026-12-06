@@ -1,746 +1,2311 @@
 "use strict";
 
 (() => {
-  const $ = (id) => document.getElementById(id);
-  const clone = (value) => JSON.parse(JSON.stringify(value));
-  const fields = Array.from(document.querySelectorAll("[data-field]"));
-  const state = {
-    authenticated: false,
-    csrf: "",
-    bot: {},
-    guilds: [],
-    guildId: "",
-    data: null,
-    saved: null,
-    draft: null,
-    event: "welcome",
-    dirty: false,
-    loading: false,
-    saving: false,
-    testing: false,
-    refreshing: false,
-    loadVersion: 0,
-    editVersion: 0,
-    focusedField: "content",
-    lastSaved: null,
-  };
-
-  class ApiError extends Error {
-    constructor(message, status) {
-      super(message);
-      this.status = status;
-    }
+  const themeKey = "ssupport.theme";
+  const mediaTheme = window.matchMedia("(prefers-color-scheme: dark)");
+  let theme = "system";
+  try {
+    const savedTheme = localStorage.getItem(themeKey);
+    if (["light", "dark", "system"].includes(savedTheme)) theme = savedTheme;
+  } catch (_) {}
+  function applyTheme() {
+    document.documentElement.dataset.theme =
+      theme === "system" ? (mediaTheme.matches ? "dark" : "light") : theme;
   }
+  applyTheme();
+  mediaTheme.addEventListener("change", applyTheme);
 
-  async function api(path, options = {}) {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(path, {
-        method: options.method || "GET",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          Accept: "application/json",
-          ...(options.body ? { "Content-Type": "application/json" } : {}),
-          ...(state.csrf ? { "X-CSRF-Token": state.csrf } : {}),
-        },
-        ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-        signal: controller.signal,
-      });
-      let payload;
-      try {
-        payload = await response.json();
-      } catch (_) {
-        throw new ApiError("The dashboard returned an unexpected response. Please try again.", response.status);
-      }
-      if (!response.ok) {
-        if (response.status === 401 && path !== "/api/login") showLogin();
-        throw new ApiError(payload.error || "The request could not be completed.", response.status);
-      }
-      return payload;
-    } catch (error) {
-      if (error.name === "AbortError")
-        throw new ApiError("The bot took too long to respond. Your edits are still here; please try again.", 504);
-      if (error instanceof ApiError) throw error;
-      throw new ApiError("Could not reach the dashboard. Check that the bot is running, then try again.", 0);
-    } finally {
-      window.clearTimeout(timeout);
-    }
-  }
-
-  function notice(message, kind = "success", reload = false) {
-    $("notice-text").textContent = message;
-    $("notice").className = `notice ${kind}`;
-    $("notice-reload").hidden = !reload;
-    $("notice").hidden = false;
-  }
-
-  function clearNotice() {
-    $("notice").hidden = true;
-  }
-  function showLogin() {
-    state.authenticated = false;
-    $("boot-screen").hidden = true;
-    $("workspace").hidden = true;
-    $("login-screen").hidden = false;
-    closeNavigation();
-  }
-
-  function setAvatar(element, name, url) {
-    element.textContent = (name || "S").trim().slice(0, 1).toUpperCase();
-    const safe = safeImage(url);
-    element.style.backgroundImage = safe ? `url("${safe.replaceAll('"', "%22")}")` : "none";
-    if (safe) element.textContent = "";
-  }
-
-  function updateBot(bot) {
-    state.bot = bot || {};
-    const online = Boolean(state.bot.online);
-    const label = online ? "Bot connected" : "Bot offline";
-    const badge = $("connection-badge");
-    badge.className = `connection-badge ${online ? "online" : "offline"}`;
-    badge.replaceChildren();
-    const dot = document.createElement("i");
-    dot.className = "status-dot";
-    badge.append(dot, document.createTextNode(label));
-    const connection = $("bot-connection");
-    connection.className = online ? "online" : "offline";
-    const smallDot = document.createElement("i");
-    smallDot.className = "status-dot";
-    connection.replaceChildren(smallDot, document.createTextNode(online ? "Online and ready" : "Waiting for Discord"));
-    $("bot-name").textContent = state.bot.name || "SSupport";
-    $("preview-bot-name").textContent = state.bot.name || "SSupport";
-    setAvatar($("bot-avatar"), state.bot.name, state.bot.avatar_url);
-    setAvatar($("preview-avatar"), state.bot.name, state.bot.avatar_url);
-    updateActions();
-  }
-
-  async function acceptSession(session) {
-    state.csrf = session.csrf_token || "";
-    state.authenticated = Boolean(session.authenticated);
-    updateBot(session.bot);
-    $("boot-screen").hidden = true;
-    if (!state.authenticated) return showLogin();
-    $("login-screen").hidden = true;
-    $("workspace").hidden = false;
-    await loadGuilds();
-  }
-
-  function emptyState(title, description) {
-    $("empty-title").textContent = title;
-    $("empty-description").textContent = description;
-    $("empty-state").hidden = false;
-    $("editor-workspace").hidden = true;
-    $("save-bar").hidden = true;
-    $("test-button").disabled = true;
-  }
-
-  async function loadGuilds() {
-    if (state.loading || state.saving) return;
-    $("retry-button").disabled = true;
-    try {
-      const payload = await api("/api/guilds");
-      state.guilds = payload.guilds || [];
-      const picker = $("guild-select");
-      picker.replaceChildren();
-      if (!state.guilds.length) {
-        picker.add(new Option("No servers available", ""));
-        picker.disabled = true;
-        emptyState(
-          "No servers available",
-          "Your bot’s servers will appear here once it connects to Discord and joins a server.",
+  document.addEventListener("DOMContentLoaded", () => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    document.querySelectorAll("[data-theme-select]").forEach((select) => {
+      select.value = theme;
+      select.addEventListener("change", () => {
+        theme = select.value;
+        document.documentElement.classList.add("theme-changing");
+        applyTheme();
+        try {
+          localStorage.setItem(themeKey, theme);
+        } catch (_) {}
+        document.querySelectorAll("[data-theme-select]").forEach((picker) => {
+          picker.value = theme;
+        });
+        setTimeout(
+          () => document.documentElement.classList.remove("theme-changing"),
+          220,
         );
-        return;
-      }
-      for (const guild of state.guilds) picker.add(new Option(guild.name, String(guild.id)));
-      picker.disabled = false;
-      let stored = "";
-      try {
-        stored = localStorage.getItem("ssupport.guild") || "";
-      } catch (_) {}
-      const target = [state.guildId, stored, String(state.guilds[0].id)].find((id) =>
-        state.guilds.some((g) => String(g.id) === id),
+      });
+    });
+    if ("IntersectionObserver" in window && !reducedMotion.matches) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries)
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              observer.unobserve(entry.target);
+            }
+        },
+        { threshold: 0.12 },
       );
-      picker.value = target;
-      if (state.dirty && state.draft && state.guildId === target) {
-        $("empty-state").hidden = true;
-        $("editor-workspace").hidden = false;
-        $("save-bar").hidden = false;
-        renderEditor();
-      } else {
-        await loadGuild(target);
-      }
-    } catch (error) {
-      emptyState("Waiting for your bot", error.message);
-      if (error.status !== 401) notice(error.message, "error");
-    } finally {
-      $("retry-button").disabled = false;
+      document.querySelectorAll(".reveal").forEach((element) => {
+        element.classList.add("will-reveal");
+        observer.observe(element);
+      });
     }
-  }
+    if (!document.getElementById("workspace")) return;
+    const $ = (id) => document.getElementById(id);
+    const clone = (value) => JSON.parse(JSON.stringify(value));
+    const escape = (value) =>
+      String(value ?? "").replace(
+        /[&<>"']/g,
+        (char) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[char],
+      );
+    const icon = (name, extra = "") =>
+      `<svg class="icon ${extra}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+    const get = (object, path) =>
+      path.split(".").reduce((value, key) => value?.[key], object);
+    const set = (object, path, value) => {
+      const keys = path.split(".");
+      const last = keys.pop();
+      const target = keys.reduce((result, key) => result[key], object);
+      target[last] = value;
+    };
+    const pages = {
+      overview: {
+        title: "Overview",
+        eyebrow: "YOUR COMMUNITY AT A GLANCE",
+        description:
+          "A clear view of your server. A direct path to every setting.",
+        icon: "grid",
+        group: "WORKSPACE",
+      },
+      setup: {
+        title: "Security setup",
+        eyebrow: "SERVER PROTECTION",
+        description:
+          "Set up protection roles, check permissions, and review members who need attention.",
+        icon: "settings",
+        group: "SECURITY",
+        module: "security",
+      },
+      antinuke: {
+        title: "Anti-Nuke",
+        eyebrow: "SERVER PROTECTION",
+        description:
+          "Stop destructive actions before they become a bigger problem.",
+        icon: "shield",
+        module: "security",
+      },
+      antiraid: {
+        title: "Anti-Raid",
+        eyebrow: "SERVER PROTECTION",
+        description:
+          "Control join surges, suspicious accounts, and active raid holds.",
+        icon: "users",
+        module: "security",
+      },
+      automod: {
+        title: "Auto moderation",
+        eyebrow: "SERVER PROTECTION",
+        description:
+          "Set clear limits for messages, mentions, links, and attachments.",
+        icon: "filter",
+        module: "security",
+      },
+      verification: {
+        title: "Verification",
+        eyebrow: "SERVER PROTECTION",
+        description:
+          "Give real members a simple way in. Keep unverified accounts contained.",
+        icon: "check",
+        module: "security",
+      },
+      trust: {
+        title: "Trust & exemptions",
+        eyebrow: "SERVER PROTECTION",
+        description:
+          "Choose who can bypass protection and where moderation rules apply.",
+        icon: "key",
+        module: "security",
+      },
+      welcome: {
+        title: "Welcome & goodbye",
+        eyebrow: "MEMBER EXPERIENCE",
+        description:
+          "A warm arrival, a thoughtful goodbye. Make both feel like your community.",
+        icon: "wave",
+        group: "COMMUNITY",
+        module: "welcome",
+      },
+      tickets: {
+        title: "Tickets",
+        eyebrow: "COMMUNITY SUPPORT",
+        description:
+          "Create support panels and keep every ticket flowing to the right people.",
+        icon: "ticket",
+        module: "tickets",
+      },
+      economy: {
+        title: "Economy",
+        eyebrow: "COMMUNITY ENGAGEMENT",
+        description:
+          "Balance rewards, cooldowns, and spending limits for your community.",
+        icon: "coins",
+        module: "general",
+      },
+      general: {
+        title: "General",
+        eyebrow: "BOT CONFIGURATION",
+        description:
+          "The everyday details: commands, bot presence, and message counting.",
+        icon: "settings",
+        group: "CONFIGURATION",
+        module: "general",
+      },
+    };
+    const navigationOrder = [
+      "overview",
+      "welcome",
+      "tickets",
+      "economy",
+      "setup",
+      "antinuke",
+      "antiraid",
+      "automod",
+      "verification",
+      "trust",
+      "general",
+    ];
+    const field = (path, label, type = "text", help = "", options = {}) => ({
+      path,
+      label,
+      type,
+      help,
+      ...options,
+    });
+    const number = (path, label, min, max, help = "") =>
+      field(path, label, "number", help, { min, max });
+    const securitySections = {
+      setup: [
+        {
+          title: "Server protection",
+          description:
+            "Create dedicated protection roles before enabling security.",
+          fields: [
+            field(
+              "enabled",
+              "Enable server protection",
+              "toggle",
+              "Master switch for Anti-Nuke, Anti-Raid, auto moderation, and verification.",
+            ),
+            field(
+              "log_channel",
+              "Security log channel",
+              "channel",
+              "Security incidents and configuration changes are recorded here.",
+            ),
+            field(
+              "quarantine_role",
+              "Quarantine role",
+              "role",
+              "Dedicated role for members who are isolated for review.",
+            ),
+            field(
+              "unverified_role",
+              "Unverified role",
+              "role",
+              "Applied to new members waiting for verification.",
+            ),
+            field(
+              "verified_role",
+              "Verified role",
+              "role",
+              "Applied after successful verification.",
+            ),
+            field(
+              "verification_channel",
+              "Verification channel",
+              "channel",
+              "The channel where members can access the verification panel.",
+            ),
+          ],
+        },
+      ],
+      antinuke: [
+        {
+          title: "Protection controls",
+          description:
+            "Monitor administrative actions and respond to destructive activity.",
+          fields: [
+            field(
+              "antinuke",
+              "Enable Anti-Nuke",
+              "toggle",
+              "Monitor destructive administrative actions in the audit log.",
+            ),
+          ],
+        },
+        {
+          title: "Detection & response",
+          fields: [
+            number(
+              "nuke_limit",
+              "Action threshold",
+              1,
+              20,
+              "Actions by one actor before a response is triggered.",
+            ),
+            number(
+              "nuke_window",
+              "Detection window (seconds)",
+              3,
+              120,
+              "Count actions within this rolling window.",
+            ),
+            field(
+              "nuke_action",
+              "Response",
+              "select",
+              "Quarantine removes manageable roles. Kick and ban remove the actor.",
+              {
+                choices: [
+                  ["quarantine", "Quarantine"],
+                  ["kick", "Kick from server"],
+                  ["ban", "Ban from server"],
+                ],
+              },
+            ),
+            field(
+              "block_bots",
+              "Block untrusted bots",
+              "toggle",
+              "Respond to untrusted bot additions; also applies to Anti-Raid join checks.",
+            ),
+            field(
+              "block_webhooks",
+              "Block untrusted webhooks",
+              "toggle",
+              "Treat webhook creation by an untrusted actor as an immediate threat.",
+            ),
+          ],
+        },
+      ],
+      antiraid: [
+        {
+          title: "Join protection",
+          fields: [
+            field(
+              "antiraid",
+              "Enable Anti-Raid",
+              "toggle",
+              "Watch for join surges and suspicious new accounts.",
+            ),
+            number(
+              "raid_joins",
+              "Join threshold",
+              2,
+              100,
+              "Number of joins needed to trigger a raid hold.",
+            ),
+            number(
+              "raid_window",
+              "Join window (seconds)",
+              3,
+              120,
+              "Count arriving members within this rolling window.",
+            ),
+            number(
+              "raid_cooldown",
+              "Raid hold duration (seconds)",
+              30,
+              3600,
+              "Quarantine new arrivals for this long after detecting a raid.",
+            ),
+            number(
+              "min_account_age_hours",
+              "Minimum account age (hours)",
+              0,
+              8760,
+              "Quarantine accounts younger than this. Set to 0 to allow any age.",
+            ),
+          ],
+        },
+      ],
+      automod: [
+        {
+          title: "Message moderation",
+          fields: [
+            field(
+              "automod",
+              "Enable auto moderation",
+              "toggle",
+              "Detect spam and filter messages from members who are not exempt.",
+            ),
+            number(
+              "spam_messages",
+              "Message threshold",
+              3,
+              30,
+              "Maximum messages in the spam detection window.",
+            ),
+            number("spam_window", "Spam window (seconds)", 2, 60),
+            number("duplicate_messages", "Repeated message threshold", 2, 20),
+            number(
+              "mention_limit",
+              "Mention limit",
+              2,
+              50,
+              "How many mentions trigger a violation.",
+            ),
+            number(
+              "attachment_limit",
+              "Attachment limit per message",
+              1,
+              10,
+              "How many attachments a member can include before auto moderation responds.",
+            ),
+            number(
+              "timeout_minutes",
+              "Timeout duration (minutes)",
+              1,
+              40320,
+              "How long members are timed out after a moderation violation.",
+            ),
+          ],
+        },
+        {
+          title: "Content filters",
+          fields: [
+            field(
+              "block_invites",
+              "Block Discord invites",
+              "toggle",
+              "Remove invite links in channels where moderation applies.",
+            ),
+            field(
+              "block_links",
+              "Block external links",
+              "toggle",
+              "Remove external links from messages.",
+            ),
+            field(
+              "blocked_words",
+              "Blocked words & phrases",
+              "list",
+              "One entry per line. Up to 100 entries.",
+            ),
+            field(
+              "blocked_extensions",
+              "Blocked attachment extensions",
+              "list",
+              "One extension per line, including the dot. For example: .exe or .bat.",
+            ),
+          ],
+        },
+      ],
+      verification: [
+        {
+          title: "Member verification",
+          fields: [
+            field(
+              "verification",
+              "Require verification",
+              "toggle",
+              "New human members must complete the verification challenge.",
+            ),
+            field(
+              "verification_channel",
+              "Verification channel",
+              "channel",
+              "The public channel containing your verification button.",
+            ),
+            field(
+              "unverified_role",
+              "Unverified role",
+              "role",
+              "Applied to members waiting for verification.",
+            ),
+            field(
+              "verified_role",
+              "Verified role",
+              "role",
+              "Applied after successful verification.",
+            ),
+            number(
+              "verification_timeout_minutes",
+              "Verification deadline (minutes)",
+              1,
+              1440,
+              "Quarantine members who do not verify before this deadline.",
+            ),
+          ],
+        },
+      ],
+      trust: [
+        {
+          title: "Trusted people & roles",
+          description: "Trust grants a security bypass. Keep this list short.",
+          fields: [
+            field(
+              "trusted_users",
+              "Trusted user IDs",
+              "list",
+              "One Discord user ID per line. Up to 100. IDs remain exact, even for large snowflakes.",
+            ),
+            field(
+              "trusted_roles",
+              "Trusted roles",
+              "roles",
+              "Members with one of these roles bypass security checks.",
+            ),
+          ],
+        },
+        {
+          title: "Auto moderation exemptions",
+          fields: [
+            field(
+              "exempt_channels",
+              "Exempt channels",
+              "channels",
+              "Auto moderation skips messages in these channels.",
+            ),
+            field(
+              "exempt_roles",
+              "Exempt roles",
+              "roles",
+              "Members with one of these roles bypass auto moderation.",
+            ),
+          ],
+        },
+      ],
+    };
+    const generalSections = {
+      general: [
+        {
+          title: "Commands & presence",
+          fields: [
+            field(
+              "general.command_prefix",
+              "Command prefix",
+              "text",
+              "Prefix for message commands in this server. Slash commands are always available.",
+              { maxLength: 16, required: true },
+            ),
+            field(
+              "general.activity",
+              "Bot activity",
+              "text",
+              "Bot owner only. This presence is shared across every connected server. Leave blank to clear.",
+              { maxLength: 128 },
+            ),
+          ],
+        },
+        {
+          title: "Message counting",
+          fields: [
+            field(
+              "messages.enabled",
+              "Count member messages",
+              "toggle",
+              "Track new messages from human members in this server.",
+            ),
+            field(
+              "messages.ignored_channels",
+              "Ignored channels",
+              "channels",
+              "Do not count messages sent to these channels.",
+            ),
+            field(
+              "messages.ignored_roles",
+              "Ignored roles",
+              "roles",
+              "Do not count messages from members with any of these roles.",
+            ),
+          ],
+        },
+      ],
+      economy: [
+        {
+          title: "Economy controls",
+          fields: [
+            field(
+              "economy.enabled",
+              "Enable economy",
+              "toggle",
+              "Allow members to use economy commands in this server.",
+            ),
+            number(
+              "economy.starting_balance",
+              "Starting balance (coins)",
+              0,
+              1000000000,
+              "Applied when a new account is created; existing balances stay the same.",
+            ),
+            number(
+              "economy.max_amount",
+              "Transaction limit (coins)",
+              1,
+              1000000,
+              "Maximum amount for transfers, deposits, withdrawals, and work rewards.",
+            ),
+          ],
+        },
+        {
+          title: "Daily rewards",
+          fields: [
+            number("economy.daily_reward", "Daily reward (coins)", 1, 1000000),
+            number(
+              "economy.daily_cooldown",
+              "Daily cooldown (seconds)",
+              1,
+              2592000,
+              "86,400 seconds equals 24 hours.",
+            ),
+            number(
+              "economy.daily_streak_bonus",
+              "Streak bonus (coins per day)",
+              0,
+              1000000,
+            ),
+            number(
+              "economy.daily_streak_max",
+              "Maximum streak multiplier (days)",
+              1,
+              365,
+              "Limits how many streak days increase the daily reward.",
+            ),
+          ],
+        },
+        {
+          title: "Work rewards",
+          fields: [
+            number(
+              "economy.work_reward_min",
+              "Minimum work reward (coins)",
+              1,
+              1000000,
+            ),
+            number(
+              "economy.work_reward_max",
+              "Maximum work reward (coins)",
+              1,
+              1000000,
+              "Must be at least the minimum, and no higher than the transaction limit.",
+            ),
+            number(
+              "economy.work_cooldown",
+              "Work cooldown (seconds)",
+              1,
+              2592000,
+              "3,600 seconds equals 1 hour.",
+            ),
+          ],
+        },
+      ],
+    };
+    const state = {
+      authenticated: false,
+      csrf: "",
+      bot: {},
+      guilds: [],
+      guildId:
+        new URLSearchParams(window.location.search).get("guild_id") || "",
+      metadata: null,
+      modules: {},
+      page: "overview",
+      event: "welcome",
+      loading: false,
+      saving: false,
+      action: false,
+      refreshing: false,
+      generation: 0,
+      focusedField: "",
+      theme,
+      openTickets: new Set(),
+      posts: {},
+      recovery: {
+        kind: "quarantine",
+        page: 1,
+        members: [],
+        loaded: false,
+        loading: false,
+        has_more: false,
+        total: 0,
+        error: "",
+      },
+      transcripts: { items: [], loaded: false, loading: false, error: "" },
+    };
+    const modulePaths = {
+      welcome: "settings",
+      security: "security",
+      tickets: "tickets",
+      general: "general",
+    };
+    const moduleLabels = {
+      welcome: "welcome and goodbye",
+      security: "all security",
+      tickets: "ticket panel",
+      general: "general and economy",
+    };
 
-  function eventSettings(settings) {
-    return { welcome: clone(settings.welcome), leave: clone(settings.leave) };
-  }
-
-  async function loadGuild(guildId) {
-    const version = ++state.loadVersion;
-    state.loading = true;
-    state.guildId = guildId;
-    state.data = null;
-    state.saved = null;
-    state.draft = null;
-    state.dirty = false;
-    clearNotice();
-    emptyState("Loading your settings", "Reading this server’s current configuration…");
-    $("empty-state").setAttribute("aria-busy", "true");
-    $("guild-select").disabled = true;
-    try {
-      const payload = await api(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
-      if (version !== state.loadVersion) return;
-      applyServerSettings(payload);
+    function endpoint(module) {
+      return `/api/guilds/${encodeURIComponent(state.guildId)}/${modulePaths[module]}`;
+    }
+    function isDirty(module) {
+      const data = state.modules[module];
+      return Boolean(
+        data?.draft &&
+        JSON.stringify(data.draft) !== JSON.stringify(data.saved),
+      );
+    }
+    function anyDirty() {
+      return Object.keys(state.modules).some(isDirty);
+    }
+    function busy() {
+      return state.loading || state.saving || state.action;
+    }
+    function draft(module) {
+      return state.modules[module]?.draft;
+    }
+    function showNotice(message, kind = "success", reload = false) {
+      $("notice-text").textContent = message;
+      $("notice").className = `notice ${kind}`;
+      $("notice-reload").hidden = !reload;
+      $("notice").hidden = false;
+    }
+    function clearNotice() {
+      $("notice").hidden = true;
+    }
+    async function api(path, options = {}) {
+      const controller = new AbortController();
+      const timeout = setTimeout(
+        () => controller.abort(),
+        options.timeout ||
+          (options.method && options.method !== "GET" ? 135000 : 45000),
+      );
       try {
-        localStorage.setItem("ssupport.guild", guildId);
-      } catch (_) {}
-      $("empty-state").hidden = true;
-      $("editor-workspace").hidden = false;
-      $("save-bar").hidden = false;
-      renderEditor();
-    } catch (error) {
-      if (version !== state.loadVersion) return;
-      emptyState("Couldn’t load this server", error.message);
-      if (error.status !== 401) notice(error.message, "error");
-    } finally {
-      if (version === state.loadVersion) {
+        const response = await fetch(path, {
+          method: options.method || "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: {
+            Accept: "application/json",
+            ...(options.body !== undefined
+              ? { "Content-Type": "application/json" }
+              : {}),
+            ...(state.csrf ? { "X-CSRF-Token": state.csrf } : {}),
+          },
+          ...(options.body !== undefined
+            ? { body: JSON.stringify(options.body) }
+            : {}),
+        });
+        const payload = await response.json().catch(() => ({
+          error: "The dashboard returned an unexpected response.",
+        }));
+        if (!response.ok) {
+          if (response.status === 401) showLogin();
+          if (response.status === 403 && path !== "/api/logout")
+            window.location.assign("/servers");
+          const error = new Error(
+            payload.error || "The request could not be completed.",
+          );
+          error.status = response.status;
+          throw error;
+        }
+        return payload;
+      } catch (error) {
+        if (error.name === "AbortError")
+          throw new Error(
+            "The bot did not respond in time. Your edits are still here. Check Discord before retrying an action.",
+          );
+        if (error instanceof TypeError)
+          throw new Error(
+            "Could not reach the dashboard. Check that the bot is running and try again.",
+          );
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    function safeImage(url) {
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === "https:" ? parsed.href : "";
+      } catch (_) {
+        return "";
+      }
+    }
+    function avatar(id, name, url) {
+      const target = $(id);
+      if (!target) return;
+      const safe = safeImage(url);
+      target.textContent = safe
+        ? ""
+        : (name || "S").trim().slice(0, 1).toUpperCase();
+      target.style.backgroundImage = safe
+        ? `url("${safe.replaceAll('"', "%22")}")`
+        : "none";
+    }
+    function updateBot(bot) {
+      state.bot = bot || {};
+      const online = Boolean(state.bot.online);
+      $("connection-badge").className = `badge ${online ? "good" : "warning"}`;
+      $("connection-badge").innerHTML =
+        `<i class="status-dot"></i>${online ? "Bot connected" : "Bot offline"}`;
+      $("bot-name").textContent = state.bot.name || "SSupport";
+      $("bot-status").innerHTML =
+        `<i class="status-dot"></i>${online ? "Online and ready" : "Waiting for Discord"}`;
+      avatar("bot-avatar", state.bot.name, state.bot.avatar_url);
+      updateActions();
+    }
+    function updateUser(user) {
+      state.user = user || {};
+      $("user-name").textContent =
+        user?.display_name || user?.username || "Discord account";
+      $("user-handle").textContent = user?.username
+        ? `@${user.username}`
+        : "Signed in with Discord";
+      avatar(
+        "user-avatar",
+        user?.display_name || user?.username || "?",
+        user?.avatar_url,
+      );
+    }
+    function showLogin(
+      message = "Your Discord session has expired. Sign in again to continue.",
+    ) {
+      state.authenticated = false;
+      state.loading = false;
+      state.saving = false;
+      state.action = false;
+      state.csrf = "";
+      state.generation += 1;
+      $("boot-screen").hidden = true;
+      $("workspace").hidden = true;
+      $("login-screen").hidden = false;
+      $("login-description").textContent = message;
+      closeNavigation();
+    }
+    async function acceptSession(session) {
+      state.authenticated = Boolean(session.authenticated);
+      state.csrf = session.csrf_token || "";
+      state.canManageBot = session.can_manage_bot === true;
+      updateBot(session.bot);
+      updateUser(session.user);
+      $("boot-screen").hidden = true;
+      if (!state.authenticated)
+        return showLogin(
+          "Sign in with Discord to manage your server settings.",
+        );
+      $("login-screen").hidden = true;
+      $("workspace").hidden = false;
+      await loadGuilds();
+    }
+    function storeModule(module, payload) {
+      const value = module === "tickets" ? payload.panels : payload.settings;
+      if (!value || !(payload.revision || payload.settings?.revision))
+        throw new Error(
+          `The server did not return complete ${moduleLabels[module]} settings.`,
+        );
+      const settings = clone(value);
+      delete settings.revision;
+      state.modules[module] = {
+        saved: clone(settings),
+        draft: settings,
+        revision: payload.revision || payload.settings.revision,
+        status: payload.status || {},
+        error: "",
+      };
+    }
+    async function loadGuilds() {
+      if (busy()) return;
+      state.loading = true;
+      updateActions();
+      try {
+        const result = await api("/api/guilds");
+        if (!state.authenticated) return;
+        state.guilds = result.guilds || [];
+        $("guild-select").replaceChildren();
+        for (const guild of state.guilds)
+          $("guild-select").add(new Option(guild.name, String(guild.id)));
+        if (!state.guilds.length) {
+          $("guild-select").add(new Option("No servers available", ""));
+          window.location.replace("/servers");
+          return;
+        }
+        const guildId = state.guildId;
+        if (
+          !guildId ||
+          !state.guilds.some((guild) => String(guild.id) === guildId)
+        ) {
+          window.location.replace("/servers");
+          return;
+        }
         state.loading = false;
-        $("guild-select").disabled = !state.guilds.length;
-        $("empty-state").removeAttribute("aria-busy");
+        await loadGuild(guildId);
+      } catch (error) {
+        if (state.authenticated)
+          showEmpty("Your bot is unavailable", error.message);
+      } finally {
+        state.loading = false;
         updateActions();
       }
     }
-  }
-
-  function applyServerSettings(payload) {
-    state.data = payload;
-    state.saved = clone(payload.settings);
-    state.draft = eventSettings(payload.settings);
-    state.dirty = false;
-    state.editVersion += 1;
-    const guild = payload.guild || {};
-    setAvatar($("guild-avatar"), guild.name, guild.icon_url);
-    populateDestinations();
-    populatePlaceholders();
-  }
-
-  function populateDestinations() {
-    const channels = $("channel-id");
-    channels.replaceChildren(new Option("Choose a channel", ""));
-    const groups = new Map();
-    for (const channel of state.data.channels || []) {
-      const category = channel.category || "Text channels";
-      let group = groups.get(category);
-      if (!group) {
-        group = document.createElement("optgroup");
-        group.label = category;
-        groups.set(category, group);
-        channels.append(group);
-      }
-      const option = new Option(
-        `# ${channel.name}${channel.can_send ? "" : " — missing permissions"}`,
-        String(channel.id),
-      );
-      option.disabled = !channel.can_send;
-      group.append(option);
+    function showEmpty(title, description) {
+      $("empty-title").textContent = title;
+      $("empty-description").textContent = description;
+      $("empty-state").hidden = false;
+      $("loading-state").hidden = true;
+      $("page-content").replaceChildren();
+      $("save-bar").hidden = true;
     }
-    const roles = $("role-ids");
-    roles.replaceChildren();
-    for (const role of state.data.roles || []) {
-      const option = new Option(`${role.name}${role.assignable ? "" : " — unavailable"}`, String(role.id));
-      option.disabled = !role.assignable;
-      roles.add(option);
-    }
-    if (!roles.options.length) {
-      const option = new Option("No assignable roles", "");
-      option.disabled = true;
-      roles.add(option);
-    }
-  }
-
-  function populatePlaceholders() {
-    const chips = $("placeholder-chips"),
-      reference = $("placeholder-reference");
-    chips.replaceChildren();
-    reference.replaceChildren();
-    for (const [key, description] of Object.entries(state.data.placeholders || {})) {
-      const token = key.startsWith("{") ? key : `{${key}}`;
-      const term = document.createElement("dt");
-      term.textContent = token;
-      const detail = document.createElement("dd");
-      detail.textContent = description;
-      reference.append(term, detail);
-      if (["{avatar}", "{server_icon}", "{user_id}"].includes(token)) continue;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "placeholder-chip";
-      button.textContent = token;
-      button.title = description;
-      button.addEventListener("click", () => insertPlaceholder(token));
-      chips.append(button);
-    }
-  }
-
-  function getField(object, path) {
-    return path.split(".").reduce((value, key) => value?.[key], object);
-  }
-  function setField(object, path, value) {
-    const pieces = path.split(".");
-    if (pieces.length === 2) object[pieces[0]][pieces[1]] = value;
-    else object[path] = value;
-  }
-
-  function renderEditor() {
-    if (!state.draft) return;
-    const current = state.draft[state.event];
-    for (const input of fields) {
-      const value = getField(current, input.dataset.field);
-      if (input.type === "checkbox") input.checked = Boolean(value);
-      else if (input.multiple) {
-        for (const option of input.options) {
-          option.selected = (value || []).includes(option.value);
-          const role = state.data.roles.find((item) => String(item.id) === option.value);
-          option.disabled = !role?.assignable && !option.selected;
+    async function loadGuild(guildId) {
+      if (busy()) return;
+      const generation = ++state.generation;
+      state.guildId = guildId;
+      const selectionUrl = new URL(window.location.href);
+      selectionUrl.searchParams.set("guild_id", guildId);
+      window.history.replaceState(null, "", selectionUrl);
+      state.loading = true;
+      state.metadata = null;
+      state.modules = {};
+      state.posts = {};
+      state.openTickets.clear();
+      state.recovery = {
+        kind: "quarantine",
+        page: 1,
+        members: [],
+        loaded: false,
+        loading: false,
+        has_more: false,
+        total: 0,
+        error: "",
+      };
+      state.transcripts = {
+        items: [],
+        loaded: false,
+        loading: false,
+        error: "",
+      };
+      $("guild-select").value = guildId;
+      $("empty-state").hidden = true;
+      $("page-content").replaceChildren();
+      $("loading-state").hidden = false;
+      clearNotice();
+      updateActions();
+      try {
+        const modules = Object.keys(modulePaths);
+        const results = await Promise.allSettled(
+          modules.map((module) => api(endpoint(module))),
+        );
+        if (generation !== state.generation || !state.authenticated) return;
+        for (const [index, result] of results.entries()) {
+          const module = modules[index];
+          if (result.status === "fulfilled") {
+            try {
+              storeModule(module, result.value);
+            } catch (error) {
+              state.modules[module] = { error: error.message };
+            }
+            if (module === "welcome") state.metadata = result.value;
+          } else state.modules[module] = { error: result.reason.message };
         }
+        if (!state.metadata) {
+          showEmpty("Could not load this server", state.modules.welcome.error);
+          return;
+        }
+        avatar(
+          "guild-avatar",
+          state.metadata.guild.name,
+          state.metadata.guild.icon_url,
+        );
+        render();
+      } finally {
+        if (generation === state.generation) {
+          state.loading = false;
+          $("loading-state").hidden = true;
+          updateActions();
+        }
+      }
+    }
+    function navigation() {
+      $("navigation").innerHTML = navigationOrder
+        .map((key) => [key, pages[key]])
+        .map(
+          ([key, page]) =>
+            `${page.group ? `<div class="nav-group">${page.group}</div>` : ""}<button class="nav-item${state.page === key ? " active" : ""}" data-page="${key}"${state.page === key ? ' aria-current="page"' : ""}>${icon(page.icon)}<span>${page.title}</span>${page.module && isDirty(page.module) ? '<i class="nav-dot" aria-label="Unsaved changes"></i>' : ""}</button>`,
+        )
+        .join("");
+    }
+    function optionsFor(type, selected = [], assignableOnly = false) {
+      const source = type.includes("role")
+        ? state.metadata?.roles
+        : type.includes("categor")
+          ? state.metadata?.categories
+          : state.metadata?.channels;
+      const values = (source || []).map((item) => ({
+        id: String(item.id),
+        label: `${type.includes("channel") ? "#" : ""}${item.name}`,
+        disabled: Boolean(assignableOnly && !item.assignable),
+      }));
+      for (const value of selected.filter(Boolean))
+        if (!values.some((item) => item.id === String(value)))
+          values.push({
+            id: String(value),
+            label: `Unavailable \u00b7 ${value}`,
+            disabled: false,
+          });
+      return values;
+    }
+    function inputField(module, spec, value) {
+      const id = `input-${module}-${spec.path.replaceAll(".", "-")}`;
+      const hintId = `${id}-hint`;
+      const attributes = `id="${id}" data-module="${module}" data-path="${spec.path}" aria-describedby="${hintId}"`;
+      const label = `<label for="${id}">${escape(spec.label)}</label>`;
+      const help = `<p class="field-help" id="${hintId}">${escape(spec.help || "")}</p>`;
+      const wrapper = `id="field-${module}-${spec.path.replaceAll(".", "-")}"`;
+      if (spec.type === "toggle")
+        return `<div class="field toggle-field" ${wrapper}><div class="toggle-copy">${label}${help}</div><label class="switch"><span class="sr-only">${escape(spec.label)}</span><input ${attributes} type="checkbox" role="switch"${value ? " checked" : ""}/><span class="switch-track"></span></label></div>`;
+      let input;
+      if (["roles", "channels"].includes(spec.type)) {
+        const selected = Array.isArray(value) ? value.map(String) : [];
+        const choices = optionsFor(spec.type, selected, spec.assignable);
+        input = `<details class="multi-select"><summary id="${id}" aria-describedby="${hintId}"><span data-selection-label>${selected.length ? `${selected.length} selected` : `Choose ${spec.type}\u2026`}</span></summary><div class="multi-options"><input type="search" data-filter-options placeholder="Filter ${spec.type}\u2026" aria-label="Filter ${escape(spec.label)}"/><div class="multi-list">${choices.map((choice) => `<label class="multi-option"><input type="checkbox" data-module="${module}" data-path="${spec.path}" data-option="${escape(choice.id)}"${selected.includes(choice.id) ? " checked" : ""}${choice.disabled && !selected.includes(choice.id) ? " disabled data-unassignable" : ""}/><span>${escape(choice.label)}${choice.disabled ? " (not assignable)" : ""}</span></label>`).join("") || '<p class="multi-none">No options available in this server.</p>'}</div></div></details>`;
+      } else if (
+        ["select", "role", "channel", "category"].includes(spec.type)
+      ) {
+        const choices = spec.choices || [
+          ["", `Choose a ${spec.type}\u2026`],
+          ...optionsFor(spec.type, [value]).map((choice) => [
+            choice.id,
+            choice.label,
+          ]),
+        ];
+        input = `<select ${attributes} data-nullable="${spec.type !== "select"}">${choices.map(([key, title]) => `<option value="${escape(key)}"${String(value ?? "") === String(key) ? " selected" : ""}>${escape(title)}</option>`).join("")}</select>`;
+      } else if (["textarea", "list"].includes(spec.type)) {
+        input = `<textarea ${attributes} rows="${spec.rows || (spec.type === "list" ? 4 : 3)}"${spec.type === "list" ? ' data-list="true"' : ""}${spec.maxLength ? ` maxlength="${spec.maxLength}"` : ""} placeholder="${escape(spec.placeholder || "")}">${escape(spec.type === "list" ? (value || []).join("\n") : value)}</textarea>`;
       } else {
-        input.value = value ?? "";
+        input = `<input ${attributes} type="${spec.type === "number" ? "number" : "text"}" value="${escape(value)}"${spec.type === "number" ? ` min="${spec.min}" max="${spec.max}" step="1" inputmode="numeric"` : ""}${spec.maxLength ? ` maxlength="${spec.maxLength}"` : ""}${spec.required ? " required" : ""}${spec.color ? ' pattern="#[0-9a-fA-F]{6}"' : ""}/>`;
+        if (spec.color || spec.path.endsWith(".color")) {
+          const hex =
+            spec.type === "number"
+              ? `#${Number(value || 0)
+                  .toString(16)
+                  .padStart(6, "0")}`
+              : /^#[a-f0-9]{6}$/i.test(value)
+                ? value
+                : "#5865f2";
+          input = `<div class="color-input"><input type="color" value="${escape(hex)}" data-color-for="${id}" data-color-format="${spec.type === "number" ? "integer" : "hex"}" aria-label="Choose ${escape(spec.label.toLowerCase())}"/>${input}</div>`;
+        }
+      }
+      return `<div class="field${spec.type === "number" ? " numeric" : ""}" ${wrapper}>${label}${input}${help}</div>`;
+    }
+    function panel(module, section) {
+      return `<section class="panel"><div class="panel-header"><div><h2>${escape(section.title)}</h2>${section.description ? `<p>${escape(section.description)}</p>` : ""}</div></div><div class="panel-body">${section.fields.map((spec) => inputField(module, spec, get(draft(module), spec.path))).join("")}${section.extra || ""}</div>${section.footer ? `<div class="panel-footer">${section.footer}</div>` : ""}</section>`;
+    }
+    function note(title, text, symbol = "info") {
+      return `<div class="aside-note">${icon(symbol)}<h3>${escape(title)}</h3><p>${escape(text)}</p></div>`;
+    }
+    function badge(label, type = "off") {
+      return `<span class="badge ${type}"><i class="status-dot"></i>${escape(label)}</span>`;
+    }
+    function unavailable(module) {
+      return `<section class="panel empty-tickets">${icon("info")}<h2>This module is unavailable</h2><p>${escape(state.modules[module]?.error || "The bot could not load these settings.")}</p><button class="button secondary" data-action="reload-module" data-module="${module}">Try again</button></section>`;
+    }
+    function renderOverview() {
+      const guild = state.metadata.guild;
+      const security = draft("security");
+      const general = draft("general");
+      const welcome = draft("welcome");
+      const tickets = draft("tickets");
+      const protections = security
+        ? ["antinuke", "antiraid", "automod", "verification"].filter(
+            (key) => security.enabled && security[key],
+          ).length
+        : "\u2014";
+      const stats = [
+        [
+          "Members",
+          Number(guild.member_count || 0).toLocaleString(),
+          "People in your community",
+          "users",
+        ],
+        [
+          "Active protections",
+          `${protections}${security ? " / 4" : ""}`,
+          security?.enabled
+            ? "Security is monitoring your server"
+            : "Server protection is paused",
+          "shield",
+        ],
+        [
+          "Ticket panels",
+          tickets ? tickets.length : "\u2014",
+          "Configured support entry points",
+          "ticket",
+        ],
+        [
+          "Message channels",
+          (state.metadata.channels || []).length,
+          "Text channels available to the bot",
+          "grid",
+        ],
+      ];
+      const modules = [
+        [
+          "antinuke",
+          "Administrative action monitoring",
+          security && security.enabled && security.antinuke,
+        ],
+        [
+          "antiraid",
+          "Join surges and suspicious accounts",
+          security && security.enabled && security.antiraid,
+        ],
+        [
+          "automod",
+          "Message, mention, and content filters",
+          security && security.enabled && security.automod,
+        ],
+        [
+          "verification",
+          "A secure first step for new arrivals",
+          security && security.enabled && security.verification,
+        ],
+        [
+          "welcome",
+          "Arrival messages, roles, and goodbyes",
+          welcome && (welcome.welcome.enabled || welcome.leave.enabled),
+        ],
+        [
+          "tickets",
+          "Private conversations with your support team",
+          tickets && tickets.length > 0,
+        ],
+        [
+          "economy",
+          "Rewards and a healthy server economy",
+          general?.economy.enabled,
+        ],
+      ];
+      const steps = [
+        [
+          "Set up protection",
+          "Create the roles that keep your server secure.",
+          Boolean(
+            security?.quarantine_role &&
+            security?.verified_role &&
+            security?.unverified_role,
+          ),
+        ],
+        [
+          "Welcome your members",
+          "Pick a channel and write your first welcome.",
+          Boolean(welcome?.welcome.enabled),
+        ],
+        [
+          "Open a support channel",
+          "Give your members a direct line to your team.",
+          Boolean(tickets?.length),
+        ],
+      ];
+      const dirty = Object.keys(state.modules).filter(isDirty);
+      return `${dirty.length ? `<div class="master-banner">${icon("info")}<span>You have unsaved ${dirty.map((module) => escape(moduleLabels[module])).join(", ")} settings. Your drafts stay here as you navigate.</span></div>` : ""}<section class="overview-welcome"><div><h2>A good day for ${escape(guild.name)}.</h2><p>Your server's settings and safeguards, all within reach.</p></div>${icon("shield")}</section><div class="stats-grid">${stats.map(([label, value, detail, symbol]) => `<div class="stat"><div class="stat-label">${label}${icon(symbol)}</div><strong class="stat-value">${value}</strong><div class="stat-detail">${detail}</div></div>`).join("")}</div><div class="overview-grid"><div><div class="section-heading"><h2>Your server modules</h2><span>Configure every detail</span></div><div class="panel">${modules.map(([key, description, enabled]) => `<button class="module-row" data-page="${key}"><span class="module-icon">${icon(pages[key].icon)}</span><span class="module-copy"><strong>${pages[key].title}</strong><small>${description}</small></span>${badge(enabled === undefined || enabled === null ? "Unavailable" : enabled ? "Enabled" : "Not enabled", enabled ? "good" : "off")}${icon("arrow")}</button>`).join("")}</div></div><aside class="overview-side"><div class="setup-card"><h2>A well-run server starts here.</h2><p>A few thoughtful settings make a big difference to your community.</p>${steps.map(([title, description, done], index) => `<div class="setup-item"><span class="step-number${done ? " done" : ""}">${done ? icon("check") : index + 1}</span><div><strong>${title}</strong><small>${description}</small></div></div>`).join("")}<button class="button secondary" data-page="setup">Review protection${icon("arrow")}</button></div><div class="resource-note">${icon("info")}<span>Settings are loaded directly from your bot. Changes take effect when you save. Your server's Discord permissions still apply.</span></div></aside></div>`;
+    }
+    function renderSecurityChecks() {
+      const status = state.modules.security.status;
+      const groups = [
+        [
+          "Protection roles",
+          (status.role_checks || []).map((item) => [
+            item.label,
+            item.name || "Not configured",
+            item.ready,
+          ]),
+        ],
+        [
+          "Discord permissions",
+          (status.permission_checks || []).map((item) => [
+            item.label,
+            item.granted ? "Granted" : "Missing",
+            item.granted,
+          ]),
+        ],
+        [
+          "Channels",
+          (status.channel_checks || []).map((item) => [
+            item.label,
+            item.name
+              ? `#${item.name}`
+              : item.required
+                ? "Not configured"
+                : "Optional",
+            item.ready || !item.required,
+          ]),
+        ],
+      ];
+      return `<section class="panel"><div class="panel-header"><div><h2>Readiness checks</h2><p>Live role, channel, and permission checks for this server.</p></div>${badge(status.setup_ready ? "Ready" : "Needs attention", status.setup_ready ? "good" : "warning")}</div><div class="panel-body">${groups.map(([title, items]) => (items.length ? `<div class="checks-group"><h3>${title}</h3>${items.map(([label, detail, ready]) => `<div class="check-row"><span class="check-indicator${ready ? " ready" : ""}">${icon(ready ? "check" : "info")}</span><span>${escape(label)}</span><small>${escape(detail)}</small></div>`).join("")}</div>` : "")).join("") || '<p class="auxiliary-empty">Run setup to create the protection roles and check required Discord permissions.</p>'}</div><div class="panel-footer"><span>${Number(status.retry_count || 0)} restriction retries awaiting repair</span><span>${Number(status.quarantined || 0)} quarantined / ${Number(status.pending || 0)} pending verification</span></div></section>`;
+    }
+    function renderRecovery() {
+      const data = state.recovery;
+      return `<section class="panel" id="security-recovery"><div class="panel-header"><div><h2>Member recovery</h2><p>Review quarantines and pending verification before restoring access.</p></div><button class="icon-button outlined" data-action="refresh-members" aria-label="Refresh members">${icon("refresh")}</button></div><div class="auxiliary-tabs">${[
+        ["quarantine", "Quarantined"],
+        ["pending", "Awaiting verification"],
+      ]
+        .map(
+          ([kind, label]) =>
+            `<button class="tab${kind === data.kind ? " active" : ""}" data-action="member-kind" data-kind="${kind}" aria-pressed="${kind === data.kind}">${label}</button>`,
+        )
+        .join(
+          "",
+        )}</div>${data.loading ? '<div class="auxiliary-empty" role="status"><span class="spinner"></span>Loading members...</div>' : data.error ? `<div class="auxiliary-empty inline-error" role="alert">${escape(data.error)}</div>` : data.members.length ? `<div class="member-list">${data.members.map((member) => `<div class="member-recovery-row"><div><strong>${escape(member.display_name || `Member ${member.id}`)}</strong><small>${escape(member.id)}${!member.present ? " / not in member cache" : ""}</small><p>${escape(member.reason || (data.kind === "pending" ? "Awaiting verification" : "Quarantined for review"))}</p></div><button class="button secondary small" data-action="recover-member" data-member-id="${escape(member.id)}" data-recovery="${data.kind === "pending" ? "verify" : "release"}">${data.kind === "pending" ? "Verify member" : "Release member"}</button></div>`).join("")}</div>` : '<p class="auxiliary-empty">No members need attention in this list.</p>'}<div class="panel-footer"><span>${data.total} member${data.total === 1 ? "" : "s"} / page ${data.page}</span><div class="pagination-actions"><button class="button secondary small" data-action="members-page" data-page-number="${data.page - 1}"${data.page <= 1 ? " disabled data-page-unavailable" : ""}>Previous</button><button class="button secondary small" data-action="members-page" data-page-number="${data.page + 1}"${!data.has_more ? " disabled data-page-unavailable" : ""}>Next</button></div></div></section>`;
+    }
+    async function loadSecurityMembers(
+      kind = state.recovery.kind,
+      page = state.recovery.page,
+    ) {
+      if (!draft("security") || state.recovery.loading) return;
+      const generation = state.generation;
+      Object.assign(state.recovery, { kind, page, loading: true, error: "" });
+      if ($("security-recovery"))
+        $("security-recovery").outerHTML = renderRecovery();
+      try {
+        const payload = await api(
+          endpoint("security") +
+            `/members?kind=${encodeURIComponent(kind)}&page=${page}`,
+        );
+        if (generation !== state.generation) return;
+        Object.assign(state.recovery, {
+          members: payload.members || [],
+          page: payload.page || page,
+          total: payload.total || 0,
+          has_more: Boolean(payload.has_more),
+          loaded: true,
+        });
+      } catch (error) {
+        if (generation === state.generation) {
+          state.recovery.error = error.message;
+          state.recovery.loaded = true;
+        }
+      } finally {
+        if (generation === state.generation) {
+          state.recovery.loading = false;
+          if ($("security-recovery"))
+            $("security-recovery").outerHTML = renderRecovery();
+          updateActions();
+        }
       }
     }
-    if (current.channel_id && !Array.from($("channel-id").options).some((o) => o.value === current.channel_id)) {
-      $("channel-id").add(new Option("Unavailable channel — select a replacement", current.channel_id));
-      $("channel-id").value = current.channel_id;
+    function transcriptDate(value) {
+      const date = new Date(value);
+      return Number.isNaN(date.getTime())
+        ? "Unknown date"
+        : date.toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          });
     }
-    for (const roleId of state.draft.welcome.role_ids || []) {
-      if (!Array.from($("role-ids").options).some((o) => o.value === roleId)) {
-        const option = new Option("Deleted role — remove this selection", roleId);
-        option.selected = true;
-        $("role-ids").add(option);
+    function renderTranscripts() {
+      const data = state.transcripts;
+      return `<section class="panel transcript-panel" id="ticket-transcripts"><div class="panel-header"><div><h2>Ticket transcripts</h2><p>Private archives available to this server's administrators.</p></div><button class="icon-button outlined" data-action="refresh-transcripts" aria-label="Refresh transcripts">${icon("refresh")}</button></div><div class="panel-body"><div class="transcript-export"><div class="field"><label for="transcript-channel">Export an open ticket</label><select id="transcript-channel"><option value="">Choose a ticket channel...</option>${optionsFor(
+        "channel",
+      )
+        .map(
+          (channel) =>
+            `<option value="${escape(channel.id)}">${escape(channel.label)}</option>`,
+        )
+        .join(
+          "",
+        )}</select><p class="field-help">Choose an existing ticket channel. A manual export leaves the ticket open.</p></div><button class="button secondary" data-action="export-transcript">Save transcript</button></div></div>${data.loading ? '<div class="auxiliary-empty" role="status"><span class="spinner"></span>Loading archives...</div>' : data.error ? `<div class="auxiliary-empty inline-error" role="alert">${escape(data.error)}</div>` : data.items.length ? `<div class="transcript-list">${data.items.map((item) => `<div class="transcript-row"><span class="module-icon">${icon("ticket")}</span><div class="transcript-copy"><strong>Ticket #${escape(item.ticket_number)}${item.truncated ? ' <span class="badge warning">Partial archive</span>' : ""}</strong><span>${Number(item.message_count || 0).toLocaleString()} messages / ${escape(transcriptDate(item.created_at))}</span><small>Owner ${escape(item.owner_id)} / expires ${escape(transcriptDate(item.expires_at))}</small></div><div class="transcript-actions"><a class="button secondary small" data-transcript-download href="/api/guilds/${encodeURIComponent(state.guildId)}/transcripts/${encodeURIComponent(item.id)}/download" download>Download</a><button class="button danger small" data-action="delete-transcript" data-archive-id="${escape(item.id)}">Delete</button></div></div>`).join("")}</div>` : '<p class="auxiliary-empty">No archived transcripts yet. Close a ticket with transcripts enabled, or export an open ticket above.</p>'}<div class="panel-footer"><span>Up to 5,000 recent messages per archive. Attachment links can expire.</span></div></section>`;
+    }
+    async function loadTranscripts() {
+      if (state.transcripts.loading || !draft("tickets")) return;
+      const generation = state.generation;
+      state.transcripts.loading = true;
+      state.transcripts.error = "";
+      if ($("ticket-transcripts"))
+        $("ticket-transcripts").outerHTML = renderTranscripts();
+      try {
+        const payload = await api(
+          `/api/guilds/${encodeURIComponent(state.guildId)}/transcripts`,
+        );
+        if (generation !== state.generation) return;
+        Object.assign(state.transcripts, {
+          items: payload.transcripts || [],
+          loaded: true,
+        });
+      } catch (error) {
+        if (generation === state.generation) {
+          state.transcripts.error = error.message;
+          state.transcripts.loaded = true;
+        }
+      } finally {
+        if (generation === state.generation) {
+          state.transcripts.loading = false;
+          if ($("ticket-transcripts"))
+            $("ticket-transcripts").outerHTML = renderTranscripts();
+          updateActions();
+        }
       }
     }
-    $("welcome-options").hidden = state.event !== "welcome";
-    $("delivery-subtitle").textContent =
-      state.event === "welcome"
-        ? "Choose where welcome messages are sent."
-        : "Choose where departure messages are sent.";
-    $("content").placeholder =
-      state.event === "welcome"
-        ? "Welcome {user} to **{server}**!"
-        : "Goodbye, {user_name}. Thanks for being part of **{server}**.";
-    $("preview-tip-text").textContent =
-      state.event === "welcome"
-        ? "Point new members toward a good first step: read the rules, choose a role, or say hello."
-        : "Keep it kind and simple. A short goodbye leaves the door open for a return.";
-    document.querySelectorAll("[data-event]").forEach((tab) => {
-      const active = tab.dataset.event === state.event;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-selected", String(active));
-      tab.tabIndex = active ? 0 : -1;
-    });
-    $("editor-panel").setAttribute("aria-labelledby", `tab-${state.event}`);
-    updateEditorState();
-    renderPreview();
-    updateActions();
-  }
-
-  function updateEditorState() {
-    if (!state.draft) return;
-    const current = state.draft[state.event];
-    $("embed-fields").hidden = !current.embed.enabled;
-    $("embed-disabled-hint").hidden = current.embed.enabled;
-    const privateOnly = state.event === "welcome" && current.dm_enabled;
-    $("channel-required").hidden = privateOnly;
-    $("channel-help").textContent = privateOnly
-      ? "Optional with private welcomes enabled. Leave empty to send only a DM."
-      : "The bot needs permission to view this channel and send messages.";
-    const length = current.content.length;
-    $("content-count").textContent = `${length.toLocaleString()} / 2,000`;
-    $("content-count").classList.toggle("at-limit", length >= 1900);
-    if (/^#[a-f0-9]{6}$/i.test(current.embed.color)) $("embed-color-picker").value = current.embed.color;
-    for (const event of ["welcome", "leave"])
-      $(event + "-state-dot").classList.toggle("enabled", state.draft[event].enabled);
-  }
-
-  function updateDirty() {
-    state.editVersion += 1;
-    state.dirty = JSON.stringify(state.draft) !== JSON.stringify(eventSettings(state.saved));
-    updateEditorState();
-    renderPreview();
-    updateActions();
-  }
-
-  function updateActions() {
-    const locked = state.saving || state.loading;
-    for (const field of fields) {
-      const welcomeOnly = ["dm_enabled", "role_ids"].includes(field.dataset.field);
-      const embedField = field.dataset.field.startsWith("embed.") && field.dataset.field !== "embed.enabled";
-      field.disabled =
-        locked ||
-        !state.draft ||
-        (welcomeOnly && state.event !== "welcome") ||
-        (embedField && !state.draft?.[state.event]?.embed.enabled);
-    }
-    $("embed-color-picker").disabled = locked || !state.draft?.[state.event]?.embed.enabled;
-    $("guild-select").disabled = locked || !state.guilds.length;
-    document.querySelectorAll("[data-event], .placeholder-chip").forEach((element) => {
-      element.disabled = locked;
-    });
-    $("save-button").disabled = locked || !state.dirty || !state.bot.online;
-    $("discard-button").disabled = locked || !state.dirty;
-    $("logout").disabled = locked || state.testing;
-    const savedEvent = state.saved?.[state.event];
-    $("test-button").disabled = locked || state.testing || state.dirty || !state.bot.online || !savedEvent?.channel_id;
-    $("test-button").title = state.dirty
-      ? "Save your changes before sending a test"
-      : !savedEvent?.channel_id
-        ? "Choose and save a channel first"
-        : "Send the saved message to your selected channel";
-    $("save-bar").classList.toggle("dirty", state.dirty);
-    $("save-button").querySelector("span").textContent = state.saving ? "Saving…" : "Save changes";
-    $("save-status-title").textContent = state.saving
-      ? "Saving your changes…"
-      : state.dirty
-        ? "You have unsaved changes"
-        : "All changes saved";
-    $("save-status-description").textContent = state.dirty
-      ? "Save to apply these settings to your bot."
-      : state.bot.online
-        ? "Your bot is using these settings."
-        : "Saved settings · waiting for your bot to reconnect.";
-    $("summary-sync-text").textContent = state.dirty
-      ? "Previewing unsaved changes."
-      : state.lastSaved
-        ? `Saved at ${state.lastSaved.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Changes are live.`
-        : "Settings load directly from your bot.";
-  }
-
-  function readInput(input) {
-    if (!state.draft || state.saving) return;
-    let value = input.value;
-    if (input.type === "checkbox") value = input.checked;
-    else if (input.multiple) value = Array.from(input.selectedOptions, (o) => o.value).filter(Boolean);
-    else if (input.type === "number") value = input.value === "" ? null : Number(input.value);
-    if (input.dataset.field === "channel_id" && !value) value = null;
-    setField(state.draft[state.event], input.dataset.field, value);
-    updateDirty();
-  }
-
-  function insertPlaceholder(token) {
-    if (!state.draft || state.saving) return;
-    const target = $(state.focusedField) || $("content");
-    const input = target.disabled || target.hidden || !target.dataset.field ? $("content") : target;
-    const start = input.selectionStart ?? input.value.length,
-      end = input.selectionEnd ?? start;
-    if (input.maxLength > 0 && input.value.length - (end - start) + token.length > input.maxLength) return;
-    input.setRangeText(token, start, end, "end");
-    readInput(input);
-    input.focus();
-  }
-
-  function safeImage(url) {
-    if (!url) return "";
-    try {
-      const parsed = new URL(url, window.location.origin);
-      return parsed.protocol === "https:" ? parsed.href : "";
-    } catch (_) {
+    function securityActionPanel() {
+      if (state.page === "setup")
+        return `<section class="panel"><div class="panel-header"><div><h2>Protection setup</h2><p>Create or repair dedicated roles and channel restrictions.</p></div></div><div class="panel-body"><div class="action-row setup-actions"><p>Setup creates protection roles and applies channel permissions. It also enables server protection. Save or discard security edits first.</p><button class="button primary" data-action="setup-security">Set up protection</button><button class="button secondary" data-action="repair-security">Repair &amp; retry</button></div></div></section>`;
+      if (state.page === "verification")
+        return `<section class="panel"><div class="panel-header"><div><h2>Verification panel</h2><p>Post a persistent verification button to your saved channel.</p></div></div><div class="panel-body"><div class="action-row"><p>Posting updates the channel gate and enables verification. Save a verification channel first.</p><button class="button secondary" data-action="post-verification">Post verification panel</button></div></div></section>`;
+      if (state.page === "antiraid") {
+        const status = state.modules.security.status;
+        const active = Boolean(status.raid_active || status.raid?.active);
+        return `<section class="panel"><div class="panel-header"><div><h2>Raid hold</h2><p>Manually start a hold during an incident, or end the current hold.</p></div>${badge(active ? "Hold active" : "No active hold", active ? "warning" : "good")}</div><div class="panel-body"><div class="action-row"><p>New arrivals are quarantined while a hold is active. Ending a hold does not release existing quarantines.</p><button class="button ${active ? "secondary" : "danger"}" data-action="toggle-raid" data-active="${!active}">${active ? "End raid hold" : "Start raid hold"}</button></div></div></section>`;
+      }
       return "";
     }
-  }
-
-  function template(text) {
-    const guild = state.data?.guild || {};
-    const values = {
-      user: "@Alex",
-      user_name: "alex",
-      display_name: "Alex",
-      user_id: "123456789012345678",
-      server: guild.name || "your server",
-      member_count: Number(guild.member_count || 0).toLocaleString(),
-      avatar: "",
-      server_icon: guild.icon_url || "",
-    };
-    return String(text || "").replace(
-      /\{(user|user_name|display_name|user_id|server|member_count|avatar|server_icon)\}/g,
-      (match, key) => values[key] ?? match,
-    );
-  }
-
-  function previewText(element, value, markdown = true) {
-    const rendered = template(value);
-    element.replaceChildren();
-    if (!markdown) {
-      element.textContent = rendered;
-      return;
+    function renderSecurity() {
+      const settings = draft("security");
+      const aside = {
+        setup: [
+          "A solid foundation",
+          "Setup creates or repairs dedicated protection roles and channel restrictions. Place the bot above these roles and grant the permissions shown in the checks.",
+          "Review before releasing",
+          "Use member recovery to release quarantined members or manually verify trusted arrivals. Repair retries failed restrictions without changing your protection switches.",
+        ],
+        antinuke: [
+          "Protection with a clear purpose",
+          "Anti-Nuke watches audit log actions. Immediate threats such as dangerous permission changes may trigger a response before the action threshold is reached.",
+          "Start with quarantine",
+          "Quarantine is the most reversible response. Keep the bot's role above roles it needs to remove, and grant the audit log and moderation permissions it needs.",
+        ],
+        antiraid: [
+          "Tune to your community",
+          "A busy public event can look like a raid. Choose a join threshold above your typical traffic and review quarantined arrivals after an incident.",
+          "One shared bot policy",
+          "Untrusted bot blocking is configured under Anti-Nuke. The same switch is used by join protection.",
+        ],
+        automod: [
+          "A little room for conversation",
+          "Start with generous thresholds and tighten them after seeing real traffic. Use channel and role exemptions for bots, staff workflows, and high-volume spaces.",
+          "Keep filters specific",
+          "Use clear words, phrases, and attachment extensions. Trusted people bypass security; moderation exemptions affect message checks.",
+        ],
+        verification: [
+          "Set up the gate first",
+          "Run protection setup to create safe roles, then select a verification channel and post its panel. The bot configures permissions for the unverified role.",
+          "When verification is disabled",
+          "Pending member gates are released where permissions allow. Quarantined members remain restricted until reviewed and released.",
+        ],
+        trust: [
+          "Trust is a meaningful permission",
+          "A trusted role or user can bypass security checks. Do not trust broad member roles, @everyone, or the protection roles.",
+          "Exempt only what you need",
+          "Channel and role exemptions apply to auto moderation. Use these for busy channels instead of granting a full security bypass.",
+        ],
+      }[state.page];
+      const problems = state.modules.security.status.problems || [];
+      return `${state.page !== "setup" ? `<div class="master-banner${settings.enabled ? " good" : ""}">${icon("shield")}<span>${settings.enabled ? "Server protection is enabled. Your saved module settings are active." : "The server protection master switch is off. Module settings will take effect once protection is enabled."}</span><button class="text-button" data-page="setup">${settings.enabled ? "Manage" : "Enable protection"}</button></div>` : ""}${problems.length ? `<div class="master-banner">${icon("info")}<span>${escape(problems.join(" "))}</span></div>` : ""}<div class="section-layout"><div class="form-stack">${securitySections[state.page].map((section) => panel("security", section)).join("")}${securityActionPanel()}${state.page === "setup" ? renderSecurityChecks() + renderRecovery() : ""}</div><aside class="section-aside">${note(aside[0], aside[1], pages[state.page].icon)}${note(aside[2], aside[3])}</aside></div>`;
     }
-    const expression = /(\*\*[^*]+\*\*|`[^`]+`|@Alex)/g;
-    let cursor = 0;
-    for (const match of rendered.matchAll(expression)) {
-      element.append(document.createTextNode(rendered.slice(cursor, match.index)));
-      const text = match[0];
-      const node = document.createElement(text === "@Alex" ? "span" : text.startsWith("**") ? "strong" : "code");
-      if (text === "@Alex") {
-        node.className = "preview-mention";
-        node.textContent = text;
-      } else node.textContent = text.slice(text.startsWith("**") ? 2 : 1, text.startsWith("**") ? -2 : -1);
-      element.append(node);
-      cursor = match.index + text.length;
+    function renderGeneral() {
+      return `<div class="section-layout"><div class="form-stack">${generalSections[state.page].map((section) => panel("general", section)).join("")}</div><aside class="section-aside">${state.page === "economy" ? note("A sustainable economy", "Rewards apply to future claims. Starting balances apply to new accounts. Changing settings does not rewrite balances or transaction history.", "coins") + note("Choose useful limits", "Work reward limits must fit within the transaction limit. Cooldowns use seconds so you can tune short events and longer reward cycles precisely.") : note("Your bot, your defaults", "Command prefixes are specific to this server. The activity is shared across the whole bot and updates all connected servers.", "settings") + note("Counting without the noise", "Ignore command channels, spam channels, or bot-focused roles. New counting settings affect future messages; existing counts are preserved.")}</aside></div>`;
     }
-    element.append(document.createTextNode(rendered.slice(cursor)));
-  }
-
-  function renderPreview() {
-    if (!state.draft || !state.data) return;
-    const current = state.draft[state.event],
-      embed = current.embed;
-    const channel = (state.data.channels || []).find((item) => String(item.id) === current.channel_id);
-    $("preview-channel").textContent = channel?.name || "choose-a-channel";
-    previewText($("preview-content"), current.content);
-    $("preview-embed").hidden = !embed.enabled;
-    $("preview-empty").hidden = Boolean(current.content.trim() || embed.enabled);
-    $("preview-embed").style.borderLeftColor = /^#[a-f0-9]{6}$/i.test(embed.color) ? embed.color : "#4f8b78";
-    previewText($("preview-embed-title"), embed.title);
-    previewText($("preview-embed-description"), embed.description);
-    previewText($("preview-embed-author"), embed.author, false);
-    previewText($("preview-embed-footer"), embed.footer, false);
-    const thumbnail = $("preview-thumbnail");
-    thumbnail.hidden = embed.thumbnail === "none";
-    setAvatar(
-      thumbnail,
-      embed.thumbnail === "avatar" ? "Alex" : state.data.guild?.name,
-      embed.thumbnail === "server" ? state.data.guild?.icon_url : "",
-    );
-    const image = safeImage(template(embed.image_url));
-    $("preview-image").hidden = !image;
-    if (image && $("preview-image").getAttribute("src") !== image) $("preview-image").src = image;
-    if (!image) $("preview-image").removeAttribute("src");
-    $("summary-status").textContent = current.enabled
-      ? state.event === "welcome"
-        ? "Ready to welcome"
-        : "Ready to say goodbye"
-      : "Message disabled";
-    $("summary-status").classList.toggle("enabled", current.enabled);
-    let description;
-    if (!current.enabled) description = "This event is paused. Enable it and save when you’re ready.";
-    else if (!channel)
-      description =
-        state.event === "welcome" && current.dm_enabled
-          ? "New members will receive a private welcome if their DMs are open. No public message will be sent."
-          : "Choose a channel to finish setting up this message.";
-    else
-      description = `When a member ${state.event === "welcome" ? "joins" : "leaves"}, ${state.bot.name || "SSupport"} will send this message in #${channel.name}.`;
-    if (state.event === "welcome" && current.enabled && current.dm_enabled && channel)
-      description += " They’ll also receive a private welcome if their DMs are open.";
-    if (current.enabled && current.delete_after) description += ` Removed after ${current.delete_after} seconds.`;
-    $("summary-description").textContent = description;
-  }
-
-  function validationError() {
-    for (const event of ["welcome", "leave"]) {
-      const current = state.draft[event],
-        label = event === "welcome" ? "Welcome" : "Goodbye";
-      if (current.enabled && !current.channel_id && !(event === "welcome" && current.dm_enabled))
-        return `${label}: choose a message channel before enabling this event.`;
-      if (!Number.isInteger(current.delete_after) || current.delete_after < 0 || current.delete_after > 3600)
-        return `${label}: automatic deletion must be a whole number from 0 to 3,600 seconds.`;
-      if (!/^#[a-f0-9]{6}$/i.test(current.embed.color)) return `${label}: use a six-digit hex color, such as #4F8B78.`;
-      if (!current.content.trim() && !current.embed.enabled) return `${label}: add message text or enable an embed.`;
-      if (
-        current.embed.enabled &&
-        !["title", "description", "author", "footer", "image_url"].some((key) => current.embed[key]?.trim()) &&
-        current.embed.thumbnail === "none"
-      )
-        return `${label}: add some content to your embed.`;
-    }
-    return "";
-  }
-
-  async function saveSettings() {
-    if (!state.dirty || state.saving || !state.draft) return;
-    const invalid = validationError();
-    if (invalid) {
-      notice(invalid, "error");
-      $("notice").scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
-    }
-    state.saving = true;
-    updateActions();
-    clearNotice();
-    const guildId = state.guildId,
-      version = state.loadVersion;
-    try {
-      const payload = await api(`/api/guilds/${encodeURIComponent(guildId)}/settings`, {
-        method: "PUT",
-        body: {
-          settings: clone(state.draft),
-          revision: state.saved.revision,
+    function welcomeSections() {
+      const event = state.event;
+      const prefix = `${event}.`;
+      const sections = [
+        {
+          title: event === "welcome" ? "Welcome message" : "Goodbye message",
+          fields: [
+            field(
+              prefix + "enabled",
+              event === "welcome"
+                ? "Send a welcome message"
+                : "Send a goodbye message",
+              "toggle",
+              event === "welcome"
+                ? "Greet new members when they join your server."
+                : "Send a message when a member leaves your server.",
+            ),
+            field(
+              prefix + "channel_id",
+              "Message channel",
+              "channel",
+              "Choose a text channel the bot can send messages to.",
+            ),
+            field(
+              prefix + "content",
+              "Message text",
+              "textarea",
+              "Supports Discord formatting and the placeholders below.",
+              { maxLength: 2000, rows: 4 },
+            ),
+          ],
         },
-      });
-      if (version !== state.loadVersion || guildId !== state.guildId) return;
-      if (!payload.settings?.revision)
-        throw new ApiError("The server did not confirm the save. Reload before making further changes.", 500);
-      state.saved = clone(payload.settings);
-      state.draft = eventSettings(payload.settings);
-      state.data.settings = clone(payload.settings);
-      state.dirty = false;
-      state.editVersion += 1;
-      state.lastSaved = new Date();
-      renderEditor();
-      notice("Changes saved. Your bot will use these settings for the next member event.");
-    } catch (error) {
-      notice(
-        error.status === 409
-          ? "These settings changed elsewhere. Your edits are still here. Reload the latest settings before saving again."
-          : error.message,
-        error.status === 409 ? "warning" : "error",
-        error.status === 409,
+        {
+          title: "Embed",
+          description:
+            "Add a structured message with your community's colors and imagery.",
+          fields: [
+            field(prefix + "embed.enabled", "Include an embed", "toggle"),
+            field(prefix + "embed.title", "Title", "text", "", {
+              maxLength: 256,
+            }),
+            field(prefix + "embed.description", "Description", "textarea", "", {
+              maxLength: 4096,
+              rows: 4,
+            }),
+            field(
+              prefix + "embed.color",
+              "Accent color",
+              "text",
+              "Six-digit hex color, for example #5865f2.",
+              { color: true, maxLength: 7 },
+            ),
+            field(prefix + "embed.author", "Author", "text", "", {
+              maxLength: 256,
+            }),
+            field(prefix + "embed.footer", "Footer", "text", "", {
+              maxLength: 2048,
+            }),
+            field(prefix + "embed.thumbnail", "Thumbnail", "select", "", {
+              choices: [
+                ["none", "No thumbnail"],
+                ["avatar", "Member avatar"],
+                ["server", "Server icon"],
+              ],
+            }),
+            field(
+              prefix + "embed.image_url",
+              "Image URL",
+              "text",
+              "A complete HTTP(S) URL, {avatar}, or {server_icon}.",
+              { maxLength: 2048 },
+            ),
+          ],
+        },
+        {
+          title: "Delivery options",
+          fields: [
+            field(
+              prefix + "ignore_bots",
+              "Ignore bot accounts",
+              "toggle",
+              "Skip this event when a bot joins or leaves.",
+            ),
+            field(
+              prefix + "mention_user",
+              "Allow member mention",
+              "toggle",
+              "Allow the member placeholder to notify the member.",
+            ),
+            number(
+              prefix + "delete_after",
+              "Auto-delete after (seconds)",
+              0,
+              3600,
+              "Set to 0 to keep the message.",
+            ),
+          ],
+        },
+      ];
+      if (event === "welcome")
+        sections[2].fields.push(
+          field(
+            prefix + "dm_enabled",
+            "Send a private welcome",
+            "toggle",
+            "Also send the welcome as a direct message when the member's DMs are open.",
+          ),
+          field(
+            prefix + "role_ids",
+            "Assign roles on join",
+            "roles",
+            "Only roles below the bot and without administrator permission can be assigned.",
+            { assignable: true },
+          ),
+        );
+      return sections;
+    }
+    function renderWelcome() {
+      const settings = draft("welcome");
+      return `<div class="tabs" role="tablist" aria-label="Member message event">${["welcome", "leave"].map((event) => `<button class="tab${state.event === event ? " active" : ""}" data-event="${event}" id="tab-${event}" role="tab" aria-selected="${state.event === event}" aria-controls="welcome-editor" tabindex="${state.event === event ? "0" : "-1"}">${event === "welcome" ? "Welcome message" : "Goodbye message"}${settings[event].enabled ? '<i class="status-dot" aria-label="Enabled"></i>' : ""}</button>`).join("")}</div><div class="welcome-layout"><div id="welcome-editor" class="form-stack" role="tabpanel" aria-labelledby="tab-${state.event}">${welcomeSections()
+        .map((section, index) =>
+          panel("welcome", {
+            ...section,
+            ...(index === 0
+              ? {
+                  footer: `<div><span>Make it personal</span><div class="placeholder-list">${Object.entries(
+                    state.metadata.placeholders || {},
+                  )
+                    .map(
+                      ([key, label]) =>
+                        `<button class="placeholder-chip" data-placeholder="{${key}}" title="${escape(label)}">{${key}}</button>`,
+                    )
+                    .join("")}</div></div>`,
+                }
+              : {}),
+          }),
+        )
+        .join(
+          "",
+        )}</div><aside class="preview-aside"><div class="preview-label">LIVE PREVIEW<span class="badge">SAMPLE MEMBER</span></div><div class="discord-preview"><div id="preview-channel" class="preview-channel"></div><div class="preview-message"><div id="preview-avatar" class="avatar preview-avatar">S</div><div class="preview-message-body"><div class="preview-author"><strong id="preview-bot-name">${escape(state.bot.name || "SSupport")}</strong><span class="app-label">APP</span><time>Today at 12:00</time></div><div id="preview-content" class="preview-content"></div><div id="preview-embed" class="preview-embed"><div id="preview-thumbnail" class="avatar preview-thumbnail">A</div><div id="preview-embed-author" class="embed-author"></div><h3 id="preview-embed-title"></h3><div id="preview-embed-description" class="embed-description"></div><img id="preview-image" class="preview-image" alt="Embed image preview" hidden/><div id="preview-embed-footer" class="embed-footer"></div></div></div></div></div><p class="preview-caption">A close approximation of your Discord message. Placeholders use a sample member named Alex.</p><button class="button secondary preview-test" data-action="test-welcome">${icon("arrow")}Send a test to Discord</button><p class="field-help">Tests use your saved settings and selected channel. Save changes before testing.</p><div style="margin-top:28px">${note("Every arrival is a first impression", "Keep it brief, give members one useful next step, and preview your message before turning it on.", "wave")}</div></aside></div>`;
+    }
+    function sampleTemplate(value) {
+      const guild = state.metadata.guild;
+      const values = {
+        user: "@Alex",
+        user_name: "alex",
+        display_name: "Alex",
+        user_id: "123456789012345678",
+        server: guild.name,
+        member_count: Number(guild.member_count || 0).toLocaleString(),
+        avatar: "",
+        server_icon: guild.icon_url || "",
+      };
+      return String(value || "").replace(
+        /\{(user|user_name|display_name|user_id|server|member_count|avatar|server_icon)\}/g,
+        (match, key) => values[key] ?? match,
       );
-    } finally {
-      state.saving = false;
-      updateActions();
     }
-  }
-
-  async function sendTest() {
-    if (!state.saved || state.dirty || state.testing) return;
-    const guildId = state.guildId,
-      version = state.loadVersion,
-      event = state.event;
-    state.testing = true;
-    updateActions();
-    clearNotice();
-    try {
-      const payload = await api(`/api/guilds/${encodeURIComponent(guildId)}/test`, { method: "POST", body: { event } });
-      if (version !== state.loadVersion || guildId !== state.guildId || event !== state.event) return;
-      notice(payload.message || "Test sent to the saved channel. Check Discord to see your message.");
-    } catch (error) {
-      if (version === state.loadVersion && guildId === state.guildId && event === state.event)
-        notice(error.message, "error");
-    } finally {
-      state.testing = false;
-      updateActions();
-    }
-  }
-
-  async function refresh() {
-    if (!state.authenticated || state.loading || state.saving || state.testing || state.refreshing || document.hidden)
-      return;
-    state.refreshing = true;
-    try {
-      const session = await api("/api/session");
-      if (!state.authenticated) return;
-      if (!session.authenticated) {
-        showLogin();
-        return;
+    function previewText(target, value) {
+      target.replaceChildren();
+      const rendered = sampleTemplate(value);
+      let cursor = 0;
+      for (const match of rendered.matchAll(/(\*\*[^*]+\*\*|`[^`]+`|@Alex)/g)) {
+        target.append(
+          document.createTextNode(rendered.slice(cursor, match.index)),
+        );
+        const text = match[0];
+        const element = document.createElement(
+          text === "@Alex" ? "span" : text.startsWith("**") ? "strong" : "code",
+        );
+        if (text === "@Alex") {
+          element.className = "preview-mention";
+          element.textContent = text;
+        } else
+          element.textContent = text.slice(
+            text.startsWith("**") ? 2 : 1,
+            text.startsWith("**") ? -2 : -1,
+          );
+        target.append(element);
+        cursor = match.index + text.length;
       }
-      state.csrf = session.csrf_token || state.csrf;
-      updateBot(session.bot);
-      if (!state.bot.online || state.dirty || !state.guildId || !state.saved) return;
-      const guildId = state.guildId,
-        version = state.loadVersion,
-        editVersion = state.editVersion;
-      const payload = await api(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
+      target.append(document.createTextNode(rendered.slice(cursor)));
+    }
+    function renderPreview() {
       if (
-        !state.authenticated ||
-        !state.saved ||
-        state.dirty ||
-        state.saving ||
-        version !== state.loadVersion ||
-        editVersion !== state.editVersion ||
-        guildId !== state.guildId
+        state.page !== "welcome" ||
+        !draft("welcome") ||
+        !$("preview-content")
       )
         return;
-      const changed = payload.settings.revision !== state.saved.revision;
-      const metadata = (data) =>
-        JSON.stringify({
-          guild: data.guild,
-          channels: data.channels,
-          roles: data.roles,
-        });
-      const metadataChanged = metadata(payload) !== metadata(state.data);
-      if (changed || metadataChanged) {
-        applyServerSettings(payload);
-        renderEditor();
-        if (changed) notice("Settings updated from your bot. You’re viewing the latest version.");
-      }
-    } catch (error) {
-      if (state.authenticated && error.status !== 401) {
-        updateBot({ ...state.bot, online: false });
-        notice(error.message, "warning");
-      }
-    } finally {
-      state.refreshing = false;
+      const current = draft("welcome")[state.event];
+      const embed = current.embed;
+      const channel = state.metadata.channels.find(
+        (item) => String(item.id) === current.channel_id,
+      );
+      $("preview-channel").textContent =
+        `# ${channel?.name || "choose-a-channel"}`;
+      avatar("preview-avatar", state.bot.name, state.bot.avatar_url);
+      previewText($("preview-content"), current.content);
+      $("preview-embed").hidden = !embed.enabled;
+      $("preview-embed").style.borderLeftColor = /^#[a-f0-9]{6}$/i.test(
+        embed.color,
+      )
+        ? embed.color
+        : "#5865f2";
+      for (const key of ["title", "description", "author", "footer"])
+        previewText($("preview-embed-" + key), embed[key]);
+      $("preview-thumbnail").hidden = embed.thumbnail === "none";
+      avatar(
+        "preview-thumbnail",
+        embed.thumbnail === "server" ? state.metadata.guild.name : "Alex",
+        embed.thumbnail === "server" ? state.metadata.guild.icon_url : "",
+      );
+      const imageUrl = safeImage(sampleTemplate(embed.image_url));
+      const image = $("preview-image");
+      image.hidden = !imageUrl;
+      if (imageUrl && image.getAttribute("src") !== imageUrl)
+        image.src = imageUrl;
+      if (!imageUrl) image.removeAttribute("src");
     }
-  }
-
-  function closeNavigation() {
-    $("sidebar").classList.remove("open");
-    $("sidebar-backdrop").hidden = true;
-    $("mobile-menu").setAttribute("aria-expanded", "false");
-  }
-
-  $("login-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    $("login-submit").disabled = true;
-    $("login-error").hidden = true;
-    try {
-      const session = await api("/api/login", {
-        method: "POST",
-        body: { token: $("access-token").value.trim() },
+    const defaultPanel = {
+      serial: null,
+      title: "Support Tickets",
+      description: "Open a private ticket with the support team.",
+      color: 5793266,
+      button_label: "Open Ticket",
+      button_style: "green",
+      category_id: null,
+      staff_role_ids: [],
+      open_ping_role_ids: [],
+      ticket_message:
+        "Please describe your issue. A member of the support team will be with you shortly.",
+      channel_name: "ticket-{number}",
+      max_open_per_user: 1,
+      allow_close_requests: true,
+      transcript_enabled: true,
+      transcript_retention_days: 30,
+      panel_channel_id: null,
+      panel_message_id: null,
+    };
+    function renderTickets() {
+      const panels = draft("tickets");
+      return `<div class="ticket-toolbar"><span>${panels.length} support panel${panels.length === 1 ? "" : "s"}</span><button class="button primary" data-action="add-ticket">${icon("plus")}Create panel</button></div>${
+        panels.length
+          ? panels
+              .map((item, index) => {
+                const specs = [
+                  field(`${index}.title`, "Panel title", "text", "", {
+                    maxLength: 256,
+                    required: true,
+                  }),
+                  field(
+                    `${index}.description`,
+                    "Panel description",
+                    "textarea",
+                    "",
+                    { maxLength: 4096 },
+                  ),
+                  number(
+                    `${index}.color`,
+                    "Embed color (decimal)",
+                    0,
+                    16777215,
+                    "For example: 5793266 is Discord blurple.",
+                  ),
+                  field(`${index}.button_label`, "Button label", "text", "", {
+                    maxLength: 80,
+                    required: true,
+                  }),
+                  field(`${index}.button_style`, "Button color", "select", "", {
+                    choices: [
+                      ["green", "Green"],
+                      ["blurple", "Blurple"],
+                      ["gray", "Gray"],
+                      ["red", "Red"],
+                    ],
+                  }),
+                  field(
+                    `${index}.category_id`,
+                    "Ticket category",
+                    "category",
+                    "New ticket channels are created in this category.",
+                  ),
+                  field(
+                    `${index}.staff_role_ids`,
+                    "Support staff roles",
+                    "roles",
+                    "These roles can access and manage tickets.",
+                  ),
+                  field(
+                    `${index}.open_ping_role_ids`,
+                    "Roles notified when a ticket opens",
+                    "roles",
+                  ),
+                  field(
+                    `${index}.ticket_message`,
+                    "First ticket message",
+                    "textarea",
+                    "Posted inside each new ticket.",
+                    { maxLength: 4096 },
+                  ),
+                  field(
+                    `${index}.channel_name`,
+                    "Channel name template",
+                    "text",
+                    "Supports {number}, {serial}, and {user}.",
+                    { maxLength: 100, required: true },
+                  ),
+                  number(
+                    `${index}.max_open_per_user`,
+                    "Open tickets per member",
+                    1,
+                    10,
+                  ),
+                  field(
+                    `${index}.transcript_enabled`,
+                    "Save a transcript before closing",
+                    "toggle",
+                    "Archive this panel's ticket messages before deleting a channel. Export failures stop the close so messages are not lost.",
+                  ),
+                  number(
+                    `${index}.transcript_retention_days`,
+                    "Transcript retention (days)",
+                    1,
+                    365,
+                    "Archives are automatically deleted after this period. Existing archive expiration dates stay the same.",
+                  ),
+                  field(
+                    `${index}.allow_close_requests`,
+                    "Allow close requests",
+                    "toggle",
+                    "Let ticket owners request a staff-approved close.",
+                  ),
+                ];
+                const postChannel =
+                  state.posts[index] ?? item.panel_channel_id ?? "";
+                return `<details class="panel ticket-card" data-ticket-index="${index}"${state.openTickets.has(index) ? " open" : ""}><summary><span class="module-icon">${icon("ticket")}</span><span class="ticket-title"><strong data-ticket-title="${index}">${escape(item.title || "Untitled panel")}</strong><small>${item.serial ? `Panel #${escape(item.serial)}` : "New panel \u00b7 save to create"}</small></span>${badge(item.panel_message_id ? "Published" : "Draft", item.panel_message_id ? "good" : "off")}</summary><div class="panel-body">${specs.map((spec) => inputField("tickets", spec, get(panels, spec.path))).join("")}</div><div class="ticket-post"><div class="field"><label for="post-channel-${index}">Publish in channel</label><select id="post-channel-${index}" data-post-channel="${index}"><option value="">Choose a channel\u2026</option>${optionsFor(
+                  "channel",
+                  [postChannel],
+                )
+                  .map(
+                    (channel) =>
+                      `<option value="${escape(channel.id)}"${String(postChannel) === channel.id ? " selected" : ""}>${escape(channel.label)}</option>`,
+                  )
+                  .join(
+                    "",
+                  )}</select><p class="field-help">Save this panel before publishing to Discord.</p></div><div class="ticket-post-actions"><button class="button danger small" data-action="remove-ticket" data-index="${index}">Delete panel</button><button class="button secondary small" data-action="post-ticket" data-index="${index}">${item.panel_message_id ? "Refresh panel" : "Post panel"}</button></div></div></details>`;
+              })
+              .join("")
+          : `<section class="panel empty-tickets">${icon("ticket")}<h2>A better way to offer support.</h2><p>Create your first panel so members can open a private conversation with your team.</p><button class="button secondary" data-action="add-ticket">${icon("plus")}Create your first panel</button></section>`
+      }<div class="resource-note">${icon("info")}<span>Each panel has its own staff roles, ticket limit, and channel template. Saving updates existing published panels. Deleting a panel retires its posted message; active ticket conversations are preserved.</span></div>${renderTranscripts()}`;
+    }
+    function render() {
+      navigation();
+      const page = pages[state.page];
+      $("page-title").textContent = page.title;
+      $("breadcrumb-page").textContent = page.title;
+      $("page-eyebrow").textContent = page.eyebrow;
+      $("page-description").textContent = page.description;
+      document.title = `${page.title} \u00b7 SSupport`;
+      if (!state.metadata) return;
+      const module = page.module;
+      const html =
+        module && !draft(module)
+          ? unavailable(module)
+          : state.page === "overview"
+            ? renderOverview()
+            : state.page === "welcome"
+              ? renderWelcome()
+              : state.page === "tickets"
+                ? renderTickets()
+                : module === "security"
+                  ? renderSecurity()
+                  : renderGeneral();
+      $("page-content").innerHTML = html;
+      $("page-content").classList.remove("page-enter");
+      void $("page-content").offsetWidth;
+      $("page-content").classList.add("page-enter");
+      $("page-content")
+        .querySelectorAll("details[data-ticket-index]")
+        .forEach((details) =>
+          details.addEventListener("toggle", () => {
+            const index = Number(details.dataset.ticketIndex);
+            if (details.open) state.openTickets.add(index);
+            else state.openTickets.delete(index);
+          }),
+        );
+      $("preview-image")?.addEventListener("error", () => {
+        $("preview-image").hidden = true;
       });
-      $("access-token").value = "";
-      await acceptSession(session.authenticated ? session : await api("/api/session"));
-    } catch (error) {
-      $("login-error").textContent = error.message;
-      $("login-error").hidden = false;
-    } finally {
-      $("login-submit").disabled = false;
+      renderPreview();
+      updateActions();
     }
-  });
-
-  $("logout").addEventListener("click", async () => {
-    if (state.dirty && !window.confirm("Discard unsaved changes and sign out?")) return;
-    $("logout").disabled = true;
-    try {
-      await api("/api/logout", { method: "POST", body: {} });
-      state.draft = null;
-      state.saved = null;
-      state.dirty = false;
-      state.csrf = "";
-      showLogin();
-    } catch (error) {
-      notice(error.message, "error");
-    } finally {
-      $("logout").disabled = false;
+    function navigate(page) {
+      if (busy() || !pages[page]) return;
+      state.page = page;
+      state.focusedField = "";
+      closeNavigation();
+      $("search-results").hidden = true;
+      $("settings-search").value = "";
+      clearNotice();
+      render();
+      if (page === "setup" && !state.recovery.loaded) loadSecurityMembers();
+      if (page === "tickets" && !state.transcripts.loaded) loadTranscripts();
+      window.scrollTo({ top: 0, behavior: "instant" });
+      $("main").focus({ preventScroll: true });
     }
-  });
-
-  $("guild-select").addEventListener("change", async () => {
-    const guildId = $("guild-select").value;
-    if (state.dirty && !window.confirm("Discard unsaved changes and switch servers?")) {
-      $("guild-select").value = state.guildId;
-      return;
+    function updateActions() {
+      const locked = busy();
+      $("guild-select").disabled = locked || !state.guilds.length;
+      $("logout").disabled = locked;
+      $("refresh-button").disabled = locked || !state.authenticated;
+      $("retry-button").disabled = locked;
+      const module = pages[state.page].module;
+      const dirty = module && isDirty(module);
+      $("save-bar").hidden = !dirty || !state.metadata || !state.authenticated;
+      $("save-title").textContent = state.saving
+        ? "Saving your changes\u2026"
+        : "You have unsaved changes";
+      $("save-description").textContent = module
+        ? `Applies ${moduleLabels[module]} settings for this server.`
+        : "Save to apply your settings.";
+      $("save-button").disabled = locked || !dirty || !state.bot.online;
+      $("save-button").querySelector("span").textContent = state.saving
+        ? "Saving\u2026"
+        : "Save changes";
+      $("discard-button").disabled = locked || !dirty;
+      $("page-content")
+        .querySelectorAll("input, textarea, select, button")
+        .forEach((input) => {
+          input.disabled =
+            locked ||
+            input.hasAttribute("data-unassignable") ||
+            input.hasAttribute("data-page-unavailable") ||
+            (input.dataset.path === "general.activity" && !state.canManageBot);
+        });
+      $("navigation")
+        .querySelectorAll("button")
+        .forEach((button) => {
+          button.disabled = locked;
+        });
+      for (const button of $("page-content").querySelectorAll(
+        "[data-action]",
+      )) {
+        const action = button.dataset.action;
+        const cleanSecurityRequired = [
+          "setup-security",
+          "repair-security",
+          "recover-member",
+          "post-verification",
+          "toggle-raid",
+        ].includes(action);
+        if (cleanSecurityRequired)
+          button.disabled =
+            locked ||
+            !state.bot.online ||
+            isDirty("security") ||
+            (action === "post-verification" &&
+              !draft("security")?.verification_channel);
+        if (action === "test-welcome")
+          button.disabled =
+            locked ||
+            !state.bot.online ||
+            isDirty("welcome") ||
+            !state.modules.welcome?.saved?.[state.event]?.channel_id;
+        if (action === "post-ticket") {
+          const index = Number(button.dataset.index);
+          button.disabled =
+            locked ||
+            !state.bot.online ||
+            isDirty("tickets") ||
+            !draft("tickets")?.[index]?.serial ||
+            !(
+              state.posts[index] || draft("tickets")?.[index]?.panel_channel_id
+            );
+        }
+      }
     }
-    closeNavigation();
-    await loadGuild(guildId);
-  });
-  document.querySelectorAll("[data-event]").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      if (state.saving) return;
-      state.event = tab.dataset.event;
-      state.focusedField = "content";
-      renderEditor();
-    });
-    tab.addEventListener("keydown", (event) => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-      event.preventDefault();
+    function changeInput(input) {
+      if (busy() || !input.dataset.module || !input.dataset.path) return;
+      const module = input.dataset.module;
+      const data = draft(module);
+      if (!data) return;
+      let value;
+      if (input.dataset.option) {
+        const details = input.closest(".multi-select");
+        value = Array.from(
+          details.querySelectorAll("input[data-option]:checked"),
+          (option) => option.dataset.option,
+        );
+        details.querySelector("[data-selection-label]").textContent =
+          value.length ? `${value.length} selected` : "Choose options\u2026";
+      } else if (input.type === "checkbox") value = input.checked;
+      else if (input.type === "number")
+        value = input.value === "" ? null : Number(input.value);
+      else if (input.dataset.list)
+        value = [
+          ...new Set(
+            input.value
+              .split(/[\n,]/)
+              .map((item) => item.trim())
+              .filter(Boolean),
+          ),
+        ];
+      else if (input.dataset.nullable === "true") value = input.value || null;
+      else value = input.value;
+      set(data, input.dataset.path, value);
+      if (module === "tickets" && input.dataset.path.endsWith(".title")) {
+        const heading = $("page-content").querySelector(
+          `[data-ticket-title="${input.dataset.path.split(".")[0]}"]`,
+        );
+        if (heading) heading.textContent = value || "Untitled panel";
+      }
+      navigation();
+      renderPreview();
+      updateActions();
+    }
+    function warnings(payload, fallback) {
+      const list =
+        payload.warnings || (payload.warning ? [payload.warning] : []);
+      const messages = Array.isArray(list) ? list : [String(list)];
+      showNotice(
+        [payload.message || fallback, ...messages].filter(Boolean).join(" "),
+        messages.length ? "warning" : "success",
+      );
+    }
+    async function reloadModule(module, preserveNotice = false) {
+      const guildId = state.guildId;
+      const generation = state.generation;
+      const payload = await api(endpoint(module));
+      if (
+        generation !== state.generation ||
+        guildId !== state.guildId ||
+        !state.authenticated
+      )
+        return;
+      storeModule(module, payload);
+      if (module === "welcome") state.metadata = payload;
+      if (!preserveNotice) clearNotice();
+      render();
+      return payload;
+    }
+    async function saveSettings() {
+      const module = pages[state.page].module;
+      if (!module || busy() || !isDirty(module)) return;
+      const invalid = $("page-content").querySelector(
+        "input:invalid, textarea:invalid, select:invalid",
+      );
+      if (invalid) {
+        invalid.closest("details")?.setAttribute("open", "");
+        invalid.reportValidity();
+        return;
+      }
+      state.saving = true;
+      clearNotice();
+      updateActions();
+      const data = state.modules[module];
+      const generation = state.generation;
+      try {
+        const payload = await api(endpoint(module), {
+          method: "PUT",
+          timeout: 135000,
+          body: {
+            [module === "tickets" ? "panels" : "settings"]: clone(data.draft),
+            revision: data.revision,
+          },
+        });
+        if (generation !== state.generation || !state.authenticated) return;
+        storeModule(module, payload);
+        if (module === "welcome") state.metadata.settings = payload.settings;
+        render();
+        warnings(payload, "Changes saved. Your bot is using these settings.");
+      } catch (error) {
+        if (state.authenticated)
+          showNotice(
+            error.status === 409
+              ? "These settings changed elsewhere. Your edits are still here. Reload the saved version before trying again."
+              : error.message,
+            error.status === 409 ? "warning" : "error",
+            error.status === 409,
+          );
+      } finally {
+        state.saving = false;
+        updateActions();
+      }
+    }
+    async function performAction(operation, fallback) {
+      if (busy() || !state.bot.online) return;
+      state.action = true;
+      clearNotice();
+      updateActions();
+      try {
+        const result = await operation();
+        if (state.authenticated) warnings(result || {}, fallback);
+      } catch (error) {
+        if (state.authenticated) showNotice(error.message, "error");
+      } finally {
+        state.action = false;
+        updateActions();
+      }
+    }
+    async function refreshMetadata() {
+      const metadata = await api(endpoint("welcome"));
+      state.metadata = { ...metadata, settings: state.metadata.settings };
+    }
+    async function handleAction(button) {
+      if (busy()) return;
+      const action = button.dataset.action;
+      const module = pages[state.page].module;
+      if (action === "refresh-transcripts") return loadTranscripts();
+      if (action === "refresh-members") return loadSecurityMembers();
+      if (action === "member-kind")
+        return loadSecurityMembers(button.dataset.kind, 1);
+      if (action === "members-page")
+        return loadSecurityMembers(
+          state.recovery.kind,
+          Number(button.dataset.pageNumber),
+        );
+      if (action === "export-transcript") {
+        const channel = $("transcript-channel").value;
+        if (!channel) {
+          showNotice("Choose an existing ticket channel to export.", "warning");
+          return;
+        }
+        await performAction(async () => {
+          const result = await api(
+            `/api/guilds/${encodeURIComponent(state.guildId)}/tickets/${encodeURIComponent(channel)}/transcript`,
+            { method: "POST", body: {} },
+          );
+          await loadTranscripts();
+          return result;
+        }, "Transcript archived. Download it from the list below.");
+        return;
+      }
+      if (action === "delete-transcript") {
+        if (
+          !window.confirm(
+            "Permanently delete this archived transcript? The ticket channel and other archives will not change.",
+          )
+        )
+          return;
+        await performAction(async () => {
+          const result = await api(
+            `/api/guilds/${encodeURIComponent(state.guildId)}/transcripts/${encodeURIComponent(button.dataset.archiveId)}`,
+            { method: "DELETE", body: {} },
+          );
+          await loadTranscripts();
+          return result;
+        }, "Transcript deleted.");
+        return;
+      }
+      if (action === "recover-member") {
+        if (isDirty("security")) return;
+        const recovery = button.dataset.recovery;
+        if (
+          !window.confirm(
+            `${recovery === "verify" ? "Manually verify" : "Release"} member ${button.dataset.memberId} and restore their server access where permissions allow?`,
+          )
+        )
+          return;
+        await performAction(async () => {
+          const result = await api(
+            endpoint("security") +
+              `/members/${encodeURIComponent(button.dataset.memberId)}/${recovery}`,
+            { method: "POST", body: {} },
+          );
+          await reloadModule("security", true);
+          await loadSecurityMembers();
+          return result;
+        }, "Member recovery completed.");
+        return;
+      }
+      if (action === "repair-security") {
+        if (isDirty("security")) return;
+        await performAction(async () => {
+          const result = await api(endpoint("security") + "/repair", {
+            method: "POST",
+            timeout: 135000,
+            body: {},
+          });
+          await refreshMetadata();
+          await reloadModule("security", true);
+          await loadSecurityMembers();
+          return result;
+        }, "Protection restrictions repaired and pending gates retried.");
+        return;
+      }
+      if (action === "reload-module") {
+        state.action = true;
+        updateActions();
+        try {
+          await reloadModule(button.dataset.module);
+        } catch (error) {
+          showNotice(error.message, "error");
+        } finally {
+          state.action = false;
+          updateActions();
+        }
+      } else if (action === "add-ticket") {
+        const panels = draft("tickets");
+        panels.push(clone(defaultPanel));
+        state.openTickets.add(panels.length - 1);
+        render();
+      } else if (action === "remove-ticket") {
+        const index = Number(button.dataset.index);
+        if (
+          !window.confirm(
+            "Delete this ticket panel when you save? Its published message will be retired. Existing ticket conversations will remain.",
+          )
+        )
+          return;
+        draft("tickets").splice(index, 1);
+        state.openTickets.clear();
+        state.posts = {};
+        render();
+      } else if (action === "test-welcome") {
+        await performAction(
+          () =>
+            api(`/api/guilds/${encodeURIComponent(state.guildId)}/test`, {
+              method: "POST",
+              body: { event: state.event },
+            }),
+          "Test message sent using your saved settings.",
+        );
+      } else if (action === "post-ticket") {
+        const index = Number(button.dataset.index);
+        const item = draft("tickets")[index];
+        const channelId = state.posts[index] || item.panel_channel_id;
+        if (!item.serial || !channelId || isDirty("tickets")) return;
+        await performAction(async () => {
+          const result = await api(
+            `/api/guilds/${encodeURIComponent(state.guildId)}/tickets/${encodeURIComponent(item.serial)}/post`,
+            { method: "POST", body: { channel_id: channelId } },
+          );
+          await reloadModule("tickets", true);
+          return result;
+        }, "Ticket panel published to Discord.");
+      } else if (module === "security" && !isDirty("security")) {
+        if (action === "setup-security") {
+          if (
+            !window.confirm(
+              "Create or repair protection roles, apply channel restrictions, and enable security for this server?",
+            )
+          )
+            return;
+          await performAction(async () => {
+            const result = await api(endpoint("security") + "/setup", {
+              method: "POST",
+              timeout: 135000,
+              body: {},
+            });
+            await refreshMetadata();
+            await reloadModule("security", true);
+            return result;
+          }, "Protection roles and channel restrictions are ready.");
+        } else if (action === "post-verification") {
+          if (
+            !window.confirm(
+              "Post a verification button in the selected channel and enable the member verification gate?",
+            )
+          )
+            return;
+          await performAction(async () => {
+            const result = await api(endpoint("security") + "/panel", {
+              method: "POST",
+              timeout: 135000,
+              body: { channel_id: draft("security").verification_channel },
+            });
+            await reloadModule("security", true);
+            return result;
+          }, "Verification panel posted.");
+        } else if (action === "toggle-raid") {
+          const active = button.dataset.active === "true";
+          if (
+            active &&
+            !window.confirm(
+              "Start a raid hold? New arrivals will be quarantined for the configured hold duration.",
+            )
+          )
+            return;
+          await performAction(
+            async () => {
+              const result = await api(endpoint("security") + "/raid", {
+                method: "POST",
+                body: { active },
+              });
+              await reloadModule("security", true);
+              return result;
+            },
+            active ? "Raid hold started." : "Raid hold ended.",
+          );
+        }
+      }
+    }
+    function closeNavigation() {
+      $("sidebar").classList.remove("open");
+      $("sidebar-backdrop").hidden = true;
+      $("mobile-menu").setAttribute("aria-expanded", "false");
+    }
+    function insertPlaceholder(token) {
+      const current = $(state.focusedField);
+      const fallback = $(`input-welcome-${state.event}-content`);
       const target =
+        current?.dataset.module === "welcome" &&
+        ["text", "textarea"].includes(current.type)
+          ? current
+          : fallback;
+      if (!target || target.disabled) return;
+      const start = target.selectionStart ?? target.value.length;
+      const end = target.selectionEnd ?? start;
+      if (
+        target.maxLength > 0 &&
+        target.value.length - (end - start) + token.length > target.maxLength
+      )
+        return;
+      target.setRangeText(token, start, end, "end");
+      changeInput(target);
+      target.focus();
+    }
+    function searchIndex() {
+      const result = [];
+      for (const [key, page] of Object.entries(pages))
+        result.push({
+          page: key,
+          label: page.title,
+          description: page.description,
+        });
+      for (const sections of [securitySections, generalSections])
+        for (const [page, groups] of Object.entries(sections))
+          for (const group of groups)
+            for (const spec of group.fields)
+              result.push({
+                page,
+                label: spec.label,
+                description: `${pages[page].title} \u00b7 ${spec.help || group.title}`,
+                path: spec.path,
+                module: pages[page].module,
+              });
+      return result;
+    }
+    const searchEntries = searchIndex();
+    function searchSettings() {
+      const query = $("settings-search").value.trim().toLowerCase();
+      if (!query) {
+        $("search-results").hidden = true;
+        return;
+      }
+      const words = query.split(/\s+/);
+      const results = searchEntries
+        .filter((entry) =>
+          words.every((word) =>
+            `${entry.label} ${entry.description} ${entry.path || ""}`
+              .toLowerCase()
+              .includes(word),
+          ),
+        )
+        .slice(0, 9);
+      $("search-results").innerHTML =
+        results
+          .map(
+            (entry) =>
+              `<button class="search-result" data-search-page="${entry.page}"${entry.path ? ` data-search-path="${entry.path}" data-search-module="${entry.module}"` : ""}>${escape(entry.label)}<small>${escape(entry.description)}</small></button>`,
+          )
+          .join("") ||
+        '<p class="search-no-results">No matching settings. Try \u201craid\u201d, \u201croles\u201d, or \u201creward\u201d.</p>';
+      $("search-results").hidden = false;
+    }
+    async function pollSession() {
+      if (!state.authenticated || busy() || state.refreshing || document.hidden)
+        return;
+      state.refreshing = true;
+      try {
+        const session = await api("/api/session");
+        if (!state.authenticated) return;
+        if (!session.authenticated) return showLogin();
+        state.csrf = session.csrf_token || state.csrf;
+        state.canManageBot = session.can_manage_bot === true;
+        updateUser(session.user);
+        updateBot(session.bot);
+      } catch (_) {
+        if (state.authenticated) updateBot({ ...state.bot, online: false });
+      } finally {
+        state.refreshing = false;
+      }
+    }
+    $("logout").addEventListener("click", async () => {
+      if (
+        busy() ||
+        (anyDirty() &&
+          !window.confirm("Discard all unsaved changes and sign out?"))
+      )
+        return;
+      $("logout").disabled = true;
+      try {
+        await api("/api/logout", { method: "POST", body: {} });
+        state.modules = {};
+        state.metadata = null;
+        state.guildId = "";
+        window.location.assign("/");
+      } catch (error) {
+        showNotice(error.message, "error");
+      } finally {
+        updateActions();
+      }
+    });
+    $("guild-select").addEventListener("change", () => {
+      const guildId = $("guild-select").value;
+      if (
+        anyDirty() &&
+        !window.confirm("Discard all unsaved changes and switch servers?")
+      ) {
+        $("guild-select").value = state.guildId;
+        return;
+      }
+      closeNavigation();
+      loadGuild(guildId);
+    });
+    document.addEventListener("click", (event) => {
+      const page = event.target.closest("[data-page]");
+      const action = event.target.closest("[data-action]");
+      const tab = event.target.closest("[data-event]");
+      const token = event.target.closest("[data-placeholder]");
+      const search = event.target.closest("[data-search-page]");
+      if (page) navigate(page.dataset.page);
+      else if (action) handleAction(action);
+      else if (tab && !busy()) {
+        state.event = tab.dataset.event;
+        state.focusedField = "";
+        render();
+      } else if (token) insertPlaceholder(token.dataset.placeholder);
+      else if (search) {
+        const path = search.dataset.searchPath;
+        const module = search.dataset.searchModule;
+        navigate(search.dataset.searchPage);
+        if (path) {
+          const target = $(`field-${module}-${path.replaceAll(".", "-")}`);
+          target?.scrollIntoView({ behavior: "smooth", block: "center" });
+          target?.classList.add("field-highlight");
+          target
+            ?.querySelector("input, select, textarea, summary")
+            ?.focus({ preventScroll: true });
+          setTimeout(() => target?.classList.remove("field-highlight"), 2500);
+        }
+      }
+      if (!event.target.closest(".search-wrap"))
+        $("search-results").hidden = true;
+    });
+    $("page-content").addEventListener("input", (event) => {
+      const input = event.target;
+      if (input.dataset.colorFor) {
+        const target = $(input.dataset.colorFor);
+        target.value =
+          input.dataset.colorFormat === "integer"
+            ? parseInt(input.value.slice(1), 16)
+            : input.value;
+        changeInput(target);
+      } else if (input.hasAttribute("data-filter-options")) {
+        const query = input.value.trim().toLowerCase();
+        input
+          .closest(".multi-options")
+          .querySelectorAll(".multi-option")
+          .forEach((option) => {
+            option.hidden = !option.textContent.toLowerCase().includes(query);
+          });
+      } else if (input.type !== "checkbox" && input.tagName !== "SELECT")
+        changeInput(input);
+    });
+    $("page-content").addEventListener("change", (event) => {
+      const input = event.target;
+      if (input.dataset.postChannel !== undefined) {
+        state.posts[Number(input.dataset.postChannel)] = input.value;
+        updateActions();
+      } else if (input.type === "checkbox" || input.tagName === "SELECT")
+        changeInput(input);
+    });
+    $("page-content").addEventListener("focusin", (event) => {
+      if (
+        event.target.dataset.module === "welcome" &&
+        ["text", "textarea"].includes(event.target.type)
+      )
+        state.focusedField = event.target.id;
+    });
+    $("page-content").addEventListener("keydown", (event) => {
+      const tab = event.target.closest("[data-event]");
+      if (
+        !tab ||
+        !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) ||
+        busy()
+      )
+        return;
+      event.preventDefault();
+      state.event =
         event.key === "Home"
           ? "welcome"
           : event.key === "End"
@@ -748,74 +2313,127 @@
             : state.event === "welcome"
               ? "leave"
               : "welcome";
-      $("tab-" + target).click();
-      $("tab-" + target).focus();
+      render();
+      $("tab-" + state.event).focus();
     });
-  });
-  for (const input of fields) {
-    input.addEventListener(input.tagName === "SELECT" || input.type === "checkbox" ? "change" : "input", () =>
-      readInput(input),
-    );
-    if (
-      ["content", "embed.title", "embed.description", "embed.author", "embed.footer", "embed.image_url"].includes(
-        input.dataset.field,
+    $("save-button").addEventListener("click", saveSettings);
+    $("discard-button").addEventListener("click", () => {
+      const module = pages[state.page].module;
+      if (!module || busy()) return;
+      state.modules[module].draft = clone(state.modules[module].saved);
+      if (module === "tickets") {
+        state.posts = {};
+        state.openTickets.clear();
+      }
+      clearNotice();
+      render();
+    });
+    $("notice-dismiss").addEventListener("click", clearNotice);
+    $("notice-reload").addEventListener("click", async () => {
+      const module = pages[state.page].module;
+      if (
+        !module ||
+        busy() ||
+        (isDirty(module) &&
+          !window.confirm(
+            `Discard unsaved ${moduleLabels[module]} edits and load the saved version?`,
+          ))
       )
-    )
-      input.addEventListener("focus", () => {
-        state.focusedField = input.id;
-      });
-  }
-  $("embed-color-picker").addEventListener("input", () => {
-    $("embed-color").value = $("embed-color-picker").value;
-    readInput($("embed-color"));
-  });
-  $("editor-panel").addEventListener("submit", (event) => {
-    event.preventDefault();
-    saveSettings();
-  });
-  $("save-button").addEventListener("click", saveSettings);
-  $("discard-button").addEventListener("click", () => {
-    state.draft = eventSettings(state.saved);
-    state.dirty = false;
-    state.editVersion += 1;
-    clearNotice();
-    renderEditor();
-  });
-  $("test-button").addEventListener("click", sendTest);
-  $("notice-dismiss").addEventListener("click", clearNotice);
-  $("notice-reload").addEventListener("click", () => {
-    if (!state.dirty || window.confirm("Discard your edits and reload the latest saved settings?"))
-      loadGuild(state.guildId);
-  });
-  $("retry-button").addEventListener("click", loadGuilds);
-  $("preview-image").addEventListener("error", () => {
-    $("preview-image").hidden = true;
-  });
-  $("mobile-menu").addEventListener("click", () => {
-    const open = !$("sidebar").classList.contains("open");
-    $("sidebar").classList.toggle("open", open);
-    $("sidebar-backdrop").hidden = !open;
-    $("mobile-menu").setAttribute("aria-expanded", String(open));
-  });
-  $("sidebar-backdrop").addEventListener("click", closeNavigation);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeNavigation();
-  });
-  window.addEventListener("beforeunload", (event) => {
-    if (state.dirty) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-  });
-  window.setInterval(refresh, 10000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refresh();
-  });
-  api("/api/session")
-    .then(acceptSession)
-    .catch((error) => {
-      showLogin();
-      $("login-error").textContent = error.message;
-      $("login-error").hidden = false;
+        return;
+      state.action = true;
+      updateActions();
+      try {
+        await reloadModule(module);
+      } catch (error) {
+        showNotice(error.message, "error");
+      } finally {
+        state.action = false;
+        updateActions();
+      }
     });
+    $("refresh-button").addEventListener("click", () => {
+      if (
+        anyDirty() &&
+        !window.confirm(
+          "Discard all unsaved edits and reload this server's settings?",
+        )
+      )
+        return;
+      if (state.guildId) loadGuild(state.guildId);
+      else loadGuilds();
+    });
+    $("retry-button").addEventListener("click", loadGuilds);
+    $("settings-search").addEventListener("input", searchSettings);
+    $("settings-search").addEventListener("focus", searchSettings);
+    $("settings-search").addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        $("search-results").querySelector("button")?.focus();
+      }
+    });
+    $("search-results").addEventListener("keydown", (event) => {
+      const buttons = Array.from(
+        $("search-results").querySelectorAll("button"),
+      );
+      const index = buttons.indexOf(document.activeElement);
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        buttons[
+          (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) %
+            buttons.length
+        ]?.focus();
+      }
+    });
+    $("mobile-menu").addEventListener("click", () => {
+      const open = !$("sidebar").classList.contains("open");
+      $("sidebar").classList.toggle("open", open);
+      $("sidebar-backdrop").hidden = !open;
+      $("mobile-menu").setAttribute("aria-expanded", String(open));
+    });
+    $("sidebar-backdrop").addEventListener("click", closeNavigation);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        closeNavigation();
+        $("search-results").hidden = true;
+      }
+      if (
+        event.key === "/" &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(
+          document.activeElement.tagName,
+        ) &&
+        state.authenticated
+      ) {
+        event.preventDefault();
+        $("settings-search").focus();
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key === "s" &&
+        state.authenticated
+      ) {
+        event.preventDefault();
+        saveSettings();
+      }
+    });
+    window.addEventListener("beforeunload", (event) => {
+      if (anyDirty()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
+    setInterval(pollSession, 15000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) pollSession();
+    });
+    navigation();
+    api("/api/session")
+      .then(acceptSession)
+      .catch((error) => {
+        showLogin(
+          "We could not reconnect to your dashboard. You can try signing in again.",
+        );
+        $("login-error").textContent = error.message;
+        $("login-error").hidden = false;
+      });
+  });
 })();

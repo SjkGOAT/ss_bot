@@ -1,6 +1,3 @@
-import discord
-from discord import app_commands
-from discord.ext import commands, tasks
 import asyncio
 import copy
 import hashlib
@@ -16,6 +13,11 @@ from collections import deque
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
 from cogs.json_store import JsonDocumentStore
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ DEFAULTS = {
     "spam_window": 5,
     "duplicate_messages": 3,
     "mention_limit": 5,
+    "attachment_limit": 10,
     "timeout_minutes": 10,
     "block_invites": True,
     "block_links": False,
@@ -57,24 +60,63 @@ DEFAULTS = {
 }
 
 LIMITS = {
-    "nuke_limit": (1, 20), "nuke_window": (3, 120),
-    "raid_joins": (2, 100), "raid_window": (3, 120), "raid_cooldown": (30, 3600),
-    "min_account_age_hours": (0, 8760), "verification_timeout_minutes": (1, 1440),
-    "spam_messages": (3, 30), "spam_window": (2, 60), "duplicate_messages": (2, 20),
-    "mention_limit": (2, 50), "timeout_minutes": (1, 40320),
+    "nuke_limit": (1, 20),
+    "nuke_window": (3, 120),
+    "raid_joins": (2, 100),
+    "raid_window": (3, 120),
+    "raid_cooldown": (30, 3600),
+    "min_account_age_hours": (0, 8760),
+    "verification_timeout_minutes": (1, 1440),
+    "spam_messages": (3, 30),
+    "spam_window": (2, 60),
+    "duplicate_messages": (2, 20),
+    "mention_limit": (2, 50),
+    "attachment_limit": (1, 10),
+    "timeout_minutes": (1, 40320),
 }
 
+REQUIRED_PERMISSIONS = (
+    "view_audit_log",
+    "manage_roles",
+    "manage_channels",
+    "manage_messages",
+    "manage_webhooks",
+    "moderate_members",
+    "kick_members",
+    "ban_members",
+)
+
 DANGEROUS_PERMISSIONS = (
-    "administrator", "manage_guild", "manage_roles", "manage_channels",
-    "manage_webhooks", "ban_members", "kick_members", "moderate_members",
-    "mention_everyone", "manage_messages", "manage_threads", "manage_events",
+    "administrator",
+    "manage_guild",
+    "manage_roles",
+    "manage_channels",
+    "manage_webhooks",
+    "ban_members",
+    "kick_members",
+    "moderate_members",
+    "mention_everyone",
+    "manage_messages",
+    "manage_threads",
+    "manage_events",
 )
 
 GATE_PERMISSIONS = (
-    "view_channel", "send_messages", "send_messages_in_threads", "add_reactions",
-    "create_public_threads", "create_private_threads", "connect", "speak", "stream",
-    "use_application_commands", "create_instant_invite", "manage_messages",
-    "manage_threads", "manage_webhooks", "mention_everyone",
+    "view_channel",
+    "send_messages",
+    "send_messages_in_threads",
+    "add_reactions",
+    "create_public_threads",
+    "create_private_threads",
+    "connect",
+    "speak",
+    "stream",
+    "use_application_commands",
+    "create_instant_invite",
+    "manage_messages",
+    "manage_threads",
+    "manage_webhooks",
+    "mention_everyone",
 )
 
 
@@ -84,7 +126,12 @@ class SecurityStore:
 
     def get_state(self, guild_id, kind, key):
         with self.database.document() as document:
-            return document["security_state"].get(str(guild_id), {}).get(kind, {}).get(str(key))
+            return (
+                document["security_state"]
+                .get(str(guild_id), {})
+                .get(kind, {})
+                .get(str(key))
+            )
 
     def set_state(self, guild_id, kind, key, value):
         with self.database.document(write=True) as document:
@@ -122,13 +169,20 @@ class VerificationModal(discord.ui.Modal):
 
     async def on_submit(self, interaction):
         if interaction.user.id != self.member_id:
-            await interaction.response.send_message("This challenge belongs to another member.", ephemeral=True)
+            await interaction.response.send_message(
+                "This challenge belongs to another member.", ephemeral=True
+            )
             return
-        await self.security.complete_verification(interaction, self.token, self.answer.value)
+        await self.security.complete_verification(
+            interaction, self.token, self.answer.value
+        )
 
     async def on_error(self, interaction, error):
         logger.error("Verification failed", exc_info=error)
-        await self.security.respond(interaction, "Verification failed. Please try again or contact the server owner.")
+        await self.security.respond(
+            interaction,
+            "Verification failed. Please try again or contact the server owner.",
+        )
 
 
 class VerificationView(discord.ui.View):
@@ -136,15 +190,19 @@ class VerificationView(discord.ui.View):
         super().__init__(timeout=None)
         self.security = security
 
-    @discord.ui.button(label="Verify", style=discord.ButtonStyle.success, custom_id="ss:security:verify:v1")
+    @discord.ui.button(
+        label="Verify",
+        style=discord.ButtonStyle.success,
+        custom_id="ss:security:verify:v1",
+    )
     async def verify(self, interaction, button):
         await self.security.begin_verification(interaction)
 
     async def on_error(self, interaction, error, item):
         logger.error("Verification panel failed", exc_info=error)
-        await self.security.respond(interaction, "Verification is unavailable. Please contact the server owner.")
-
-
+        await self.security.respond(
+            interaction, "Verification is unavailable. Please contact the server owner."
+        )
 
 
 class AntiNukeMixin:
@@ -156,9 +214,15 @@ class AntiNukeMixin:
         self._nuke_recovered = {}
         self._nuke_locks = {}
         self._nuke_permissions = discord.Permissions(
-            administrator=True, manage_guild=True, manage_roles=True,
-            manage_channels=True, manage_webhooks=True, ban_members=True,
-            kick_members=True, moderate_members=True, mention_everyone=True,
+            administrator=True,
+            manage_guild=True,
+            manage_roles=True,
+            manage_channels=True,
+            manage_webhooks=True,
+            ban_members=True,
+            kick_members=True,
+            moderate_members=True,
+            mention_everyone=True,
         ).value
 
     def _nuke_cleanup(self):
@@ -216,7 +280,10 @@ class AntiNukeMixin:
                 getattr(entry.after, "allow", None),
             )
         if action == "channel_update":
-            previous = {target.id: overwrite for target, overwrite in getattr(entry.before, "overwrites", []) or []}
+            previous = {
+                target.id: overwrite
+                for target, overwrite in getattr(entry.before, "overwrites", []) or []
+            }
             for target, overwrite in getattr(entry.after, "overwrites", []) or []:
                 old = previous.get(target.id, discord.PermissionOverwrite())
                 if self._nuke_dangerous(old.pair()[0], overwrite.pair()[0]):
@@ -225,7 +292,11 @@ class AntiNukeMixin:
             for key in ("verification_level", "explicit_content_filter"):
                 before = getattr(entry.before, key, None)
                 after = getattr(entry.after, key, None)
-                if before is not None and after is not None and after.value < before.value:
+                if (
+                    before is not None
+                    and after is not None
+                    and after.value < before.value
+                ):
                     return True
         if action == "member_prune":
             return True
@@ -236,7 +307,8 @@ class AntiNukeMixin:
         config = self.settings(channel.guild.id)
         if config["enabled"] and config["antinuke"]:
             self._nuke_deleted[(channel.guild.id, channel.id)] = (
-                time.monotonic() + 120, channel
+                time.monotonic() + 120,
+                channel,
             )
             self._nuke_cleanup()
 
@@ -245,7 +317,8 @@ class AntiNukeMixin:
         config = self.settings(role.guild.id)
         if config["enabled"] and config["antinuke"]:
             self._nuke_deleted[(role.guild.id, role.id)] = (
-                time.monotonic() + 120, role
+                time.monotonic() + 120,
+                role,
             )
             self._nuke_cleanup()
 
@@ -255,14 +328,32 @@ class AntiNukeMixin:
         if not config["enabled"] or not config["antinuke"]:
             return
         actions = {
-            "channel_create", "channel_delete", "channel_update",
-            "role_create", "role_delete", "role_update",
-            "webhook_create", "webhook_delete", "webhook_update",
-            "kick", "ban", "unban", "member_prune", "bot_add",
-            "member_role_update", "guild_update", "overwrite_create",
-            "overwrite_update", "overwrite_delete", "automod_rule_delete",
-            "automod_rule_update", "integration_create", "integration_delete",
-            "emoji_delete", "sticker_delete", "thread_delete",
+            "channel_create",
+            "channel_delete",
+            "channel_update",
+            "role_create",
+            "role_delete",
+            "role_update",
+            "webhook_create",
+            "webhook_delete",
+            "webhook_update",
+            "kick",
+            "ban",
+            "unban",
+            "member_prune",
+            "bot_add",
+            "member_role_update",
+            "guild_update",
+            "overwrite_create",
+            "overwrite_update",
+            "overwrite_delete",
+            "automod_rule_delete",
+            "automod_rule_update",
+            "integration_create",
+            "integration_delete",
+            "emoji_delete",
+            "sticker_delete",
+            "thread_delete",
         }
         if entry.action.name not in actions or entry.user_id is None:
             return
@@ -296,7 +387,11 @@ class AntiNukeMixin:
                 events.popleft()
             events.append((now, entry))
             incident = self._nuke_incidents.get(key, 0) > now
-            if not incident and not self._nuke_immediate(entry, config) and len(events) < config["nuke_limit"]:
+            if (
+                not incident
+                and not self._nuke_immediate(entry, config)
+                and len(events) < config["nuke_limit"]
+            ):
                 return
             pending = [item for _, item in events]
             events.clear()
@@ -313,11 +408,16 @@ class AntiNukeMixin:
             restored = []
             for previous in reversed(pending):
                 try:
-                    restored.append(await self._nuke_rollback(previous, entry.user_id, reason))
+                    restored.append(
+                        await self._nuke_rollback(previous, entry.user_id, reason)
+                    )
                 except (discord.HTTPException, ValueError, TypeError) as error:
-                    restored.append(f"{previous.action.name}: recovery failed ({type(error).__name__}).")
+                    restored.append(
+                        f"{previous.action.name}: recovery failed ({type(error).__name__})."
+                    )
             await self.log(
-                guild, "Anti-nuke protection",
+                guild,
+                "Anti-nuke protection",
                 f"Actor: <@{entry.user_id}> (`{entry.user_id}`)\n"
                 f"Trigger: {entry.action.name.replace('_', ' ')}\n{result}\n"
                 + "\n".join(item for item in restored if item)[:2800],
@@ -362,20 +462,36 @@ class AntiNukeMixin:
             channel = guild.get_channel(target_id)
             if channel is not None:
                 fields = (
-                    "name", "topic", "nsfw", "slowmode_delay", "bitrate",
-                    "user_limit", "default_auto_archive_duration",
-                    "default_thread_slowmode_delay", "position",
+                    "name",
+                    "topic",
+                    "nsfw",
+                    "slowmode_delay",
+                    "bitrate",
+                    "user_limit",
+                    "default_auto_archive_duration",
+                    "default_thread_slowmode_delay",
+                    "position",
                 )
                 changes = self._nuke_changed_fields(entry, channel, fields)
                 old_overwrites = getattr(entry.before, "overwrites", None)
                 new_overwrites = getattr(entry.after, "overwrites", None)
                 if old_overwrites is not None and new_overwrites is not None:
-                    current = {target.id: overwrite for target, overwrite in channel.overwrites.items()}
-                    expected = {target.id: overwrite for target, overwrite in new_overwrites}
+                    current = {
+                        target.id: overwrite
+                        for target, overwrite in channel.overwrites.items()
+                    }
+                    expected = {
+                        target.id: overwrite for target, overwrite in new_overwrites
+                    }
                     if current == expected:
                         changes["overwrites"] = {
-                            live: overwrite for target, overwrite in old_overwrites
-                            if (live := guild.get_role(target.id) or guild.get_member(target.id)) is not None
+                            live: overwrite
+                            for target, overwrite in old_overwrites
+                            if (
+                                live := guild.get_role(target.id)
+                                or guild.get_member(target.id)
+                            )
+                            is not None
                         }
                 if changes:
                     await channel.edit(reason=reason, **changes)
@@ -395,10 +511,13 @@ class AntiNukeMixin:
             name = getattr(old, "name", None)
             if name:
                 role = await guild.create_role(
-                    name=name, permissions=getattr(old, "permissions", None) or discord.Permissions.none(),
+                    name=name,
+                    permissions=getattr(old, "permissions", None)
+                    or discord.Permissions.none(),
                     colour=getattr(old, "colour", None) or discord.Colour.default(),
                     hoist=bool(getattr(old, "hoist", False)),
-                    mentionable=bool(getattr(old, "mentionable", False)), reason=reason,
+                    mentionable=bool(getattr(old, "mentionable", False)),
+                    reason=reason,
                 )
                 self._nuke_recovered[key] = time.monotonic() + 180
                 for setting in ("quarantine_role", "verified_role", "unverified_role"):
@@ -420,17 +539,27 @@ class AntiNukeMixin:
             overwritten = entry.extra
             if channel is not None and overwritten is not None:
                 if not isinstance(overwritten, (discord.Role, discord.Member)):
-                    overwritten = guild.get_role(overwritten.id) or await self.resolve_member(guild, overwritten.id)
+                    overwritten = guild.get_role(
+                        overwritten.id
+                    ) or await self.resolve_member(guild, overwritten.id)
                 if overwritten is not None:
-                    current_allow, current_deny = channel.overwrites_for(overwritten).pair()
-                    for field, current in (("allow", current_allow), ("deny", current_deny)):
+                    current_allow, current_deny = channel.overwrites_for(
+                        overwritten
+                    ).pair()
+                    for field, current in (
+                        ("allow", current_allow),
+                        ("deny", current_deny),
+                    ):
                         expected = getattr(entry.after, field, None)
                         if expected is not None and current != expected:
                             return "Skipped overwrite recovery because newer permissions are present."
                     if action == "overwrite_create":
                         overwrite = None
                     else:
-                        if action == "overwrite_delete" and overwritten in channel.overwrites:
+                        if (
+                            action == "overwrite_delete"
+                            and overwritten in channel.overwrites
+                        ):
                             return "Skipped overwrite recovery because a newer overwrite is present."
                         old_allow = getattr(entry.before, "allow", None)
                         old_deny = getattr(entry.before, "deny", None)
@@ -438,7 +567,9 @@ class AntiNukeMixin:
                             current_allow if old_allow is None else old_allow,
                             current_deny if old_deny is None else old_deny,
                         )
-                    await channel.set_permissions(overwritten, overwrite=overwrite, reason=reason)
+                    await channel.set_permissions(
+                        overwritten, overwrite=overwrite, reason=reason
+                    )
                     return f"Reverted permission overwrite in `{target_id}`."
         elif action == "webhook_create":
             webhook = await self._nuke_webhook(guild, target_id)
@@ -467,31 +598,51 @@ class AntiNukeMixin:
             target = await self.resolve_member(guild, target_id)
             if target is not None:
                 added = [
-                    role for item in getattr(entry.after, "roles", [])
-                    if (role := guild.get_role(item.id)) is not None and role.is_assignable()
+                    role
+                    for item in getattr(entry.after, "roles", [])
+                    if (role := guild.get_role(item.id)) is not None
+                    and role.is_assignable()
                 ]
                 if added:
                     await target.remove_roles(*added, reason=reason)
-                quarantined = self.store.get_state(guild.id, "quarantine", str(target_id))
+                quarantined = self.store.get_state(
+                    guild.id, "quarantine", str(target_id)
+                )
                 if target_id != actor_id and not quarantined:
                     removed = [
-                        role for item in getattr(entry.before, "roles", [])
-                        if (role := guild.get_role(item.id)) is not None and role.is_assignable()
+                        role
+                        for item in getattr(entry.before, "roles", [])
+                        if (role := guild.get_role(item.id)) is not None
+                        and role.is_assignable()
                     ]
                     if removed:
                         await target.add_roles(*removed, reason=reason)
                 return f"Reverted member role changes for `{target_id}`."
         elif action == "guild_update":
             fields = (
-                "name", "description", "verification_level", "explicit_content_filter",
-                "default_notifications", "afk_timeout", "afk_channel", "system_channel",
-                "rules_channel", "public_updates_channel", "system_channel_flags",
+                "name",
+                "description",
+                "verification_level",
+                "explicit_content_filter",
+                "default_notifications",
+                "afk_timeout",
+                "afk_channel",
+                "system_channel",
+                "rules_channel",
+                "public_updates_channel",
+                "system_channel_flags",
             )
             changes = self._nuke_changed_fields(entry, guild, fields)
             if changes:
                 await guild.edit(reason=reason, **changes)
                 return "Reverted server settings."
-        elif action in ("kick", "member_prune", "thread_delete", "emoji_delete", "sticker_delete"):
+        elif action in (
+            "kick",
+            "member_prune",
+            "thread_delete",
+            "emoji_delete",
+            "sticker_delete",
+        ):
             return f"{action.replace('_', ' ').capitalize()} detected; removed members or content cannot be restored."
         return None
 
@@ -523,7 +674,11 @@ class MessageRaidMixin:
 
     def _automod_normalize(self, value):
         value = unicodedata.normalize("NFKC", value).casefold()
-        return " ".join("".join(char for char in value if unicodedata.category(char) != "Cf").split())
+        return " ".join(
+            "".join(
+                char for char in value if unicodedata.category(char) != "Cf"
+            ).split()
+        )
 
     def _automod_bucket(self, key):
         if key not in self._message_events:
@@ -541,7 +696,8 @@ class MessageRaidMixin:
         try:
             await message.channel.send(
                 f"Security removed a message: {reason}.",
-                allowed_mentions=discord.AllowedMentions.none(), delete_after=8
+                allowed_mentions=discord.AllowedMentions.none(),
+                delete_after=8,
             )
         except discord.HTTPException:
             pass
@@ -566,7 +722,11 @@ class MessageRaidMixin:
         return deleted
 
     async def _automod_webhook(self, message):
-        channel = message.channel.parent if isinstance(message.channel, discord.Thread) else message.channel
+        channel = (
+            message.channel.parent
+            if isinstance(message.channel, discord.Thread)
+            else message.channel
+        )
         if not hasattr(channel, "webhooks"):
             return "Webhook removal is unavailable in this channel."
         try:
@@ -588,9 +748,17 @@ class MessageRaidMixin:
         if member is None or self.is_trusted(member):
             return "No member action was available."
         me = message.guild.me
-        if me is None or member.id == message.guild.owner_id or member.top_role >= me.top_role:
+        if (
+            me is None
+            or member.id == message.guild.owner_id
+            or member.top_role >= me.top_role
+        ):
             return "The member is above the bot's role."
-        if member.bot or member.guild_permissions.administrator or not me.guild_permissions.moderate_members:
+        if (
+            member.bot
+            or member.guild_permissions.administrator
+            or not me.guild_permissions.moderate_members
+        ):
             return await self.quarantine_member(member, reason)
         until = discord.utils.utcnow() + timedelta(minutes=config["timeout_minutes"])
         try:
@@ -611,9 +779,10 @@ class MessageRaidMixin:
             self._moderation_cooldowns[key] = now
             action = await self._automod_sanction(message, reason, config)
             await self.log(
-                message.guild, "Auto-moderation",
+                message.guild,
+                "Auto-moderation",
                 f"Actor: {message.webhook_id or message.author.id}\nChannel: {message.channel.mention}\n"
-                f"Reason: {reason}\nDeleted messages: {deleted}\n{action}"
+                f"Reason: {reason}\nDeleted messages: {deleted}\n{action}",
             )
             await self._automod_warn(message, reason)
 
@@ -626,24 +795,34 @@ class MessageRaidMixin:
         ):
             return "Discord invite links"
         if config["block_links"] and re.search(
-            r"(?:https?://|www\.)\S+|\b(?:[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z]{2,63}\b", normalized
+            r"(?:https?://|www\.)\S+|\b(?:[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.)+[a-z]{2,63}\b",
+            normalized,
         ):
             return "links are disabled"
         words = tuple(config["blocked_words"])
         cached = self._word_patterns.get(message.guild.id)
         if cached is None or cached[0] != words:
             patterns = [
-                re.compile(r"(?<!\w)" + re.escape(self._automod_normalize(word)) + r"(?!\w)")
-                for word in words if word.strip()
+                re.compile(
+                    r"(?<!\w)" + re.escape(self._automod_normalize(word)) + r"(?!\w)"
+                )
+                for word in words
+                if word.strip()
             ]
             self._word_patterns[message.guild.id] = (words, patterns)
         else:
             patterns = cached[1]
         if any(pattern.search(normalized) for pattern in patterns):
             return "blocked words"
-        extensions = tuple(extension.casefold() for extension in config["blocked_extensions"] if extension)
+        extensions = tuple(
+            extension.casefold()
+            for extension in config["blocked_extensions"]
+            if extension
+        )
         if extensions and any(
-            self._automod_normalize(attachment.filename).rstrip(". ").endswith(extensions)
+            self._automod_normalize(attachment.filename)
+            .rstrip(". ")
+            .endswith(extensions)
             for attachment in message.attachments
         ):
             return "blocked attachment type"
@@ -670,16 +849,33 @@ class MessageRaidMixin:
         if member is not None and self.is_trusted(member):
             return
         if not message.webhook_id:
-            quarantined = self.store.get_state(message.guild.id, "quarantine", message.author.id)
-            pending = self.store.get_state(message.guild.id, "pending", message.author.id)
-            if quarantined or pending and message.channel.id != config["verification_channel"]:
+            quarantined = self.store.get_state(
+                message.guild.id, "quarantine", message.author.id
+            )
+            pending = self.store.get_state(
+                message.guild.id, "pending", message.author.id
+            )
+            if (
+                quarantined
+                or pending
+                and message.channel.id != config["verification_channel"]
+            ):
                 await self._automod_delete([message])
-                await self._automod_warn(message, "verification is required" if pending else "member is quarantined")
+                await self._automod_warn(
+                    message,
+                    "verification is required" if pending else "member is quarantined",
+                )
                 return
         parent_id = getattr(message.channel, "parent_id", None)
-        if not config["automod"] or message.channel.id in config["exempt_channels"] or parent_id in config["exempt_channels"]:
+        if (
+            not config["automod"]
+            or message.channel.id in config["exempt_channels"]
+            or parent_id in config["exempt_channels"]
+        ):
             return
-        if member is not None and any(role.id in config["exempt_roles"] for role in member.roles):
+        if member is not None and any(
+            role.id in config["exempt_roles"] for role in member.roles
+        ):
             return
         now = time.time()
         key = (message.guild.id, message.webhook_id or message.author.id)
@@ -689,18 +885,30 @@ class MessageRaidMixin:
             events.popleft()
         normalized = self._automod_normalize(message.content)
         if not normalized and message.attachments:
-            normalized = " ".join(item.filename.casefold() for item in message.attachments)
+            normalized = " ".join(
+                item.filename.casefold() for item in message.attachments
+            )
         digest = hashlib.sha256(normalized.encode()).digest() if normalized else None
         if edited:
             for index, event in enumerate(events):
                 if event[1] == message.id:
-                    events[index] = (event[0], message.id, message.channel.id, digest, message)
+                    events[index] = (
+                        event[0],
+                        message.id,
+                        message.channel.id,
+                        digest,
+                        message,
+                    )
                     break
         else:
             events.append((now, message.id, message.channel.id, digest, message))
         reason = self._automod_reason(message, config, events, normalized, edited)
         if reason:
-            messages = [event[4] for event in events] if reason in ("message spam", "repeated messages") else []
+            messages = (
+                [event[4] for event in events]
+                if reason in ("message spam", "repeated messages")
+                else []
+            )
             await self._automod_violation(message, reason, messages + [message], config)
 
     @commands.Cog.listener()
@@ -737,7 +945,11 @@ class MessageRaidMixin:
         if self.is_trusted(member):
             return
         result = await self.quarantine_member(member, reason)
-        await self.log(member.guild, "Join protection", f"Member: {member.id}\nReason: {reason}\n{result}")
+        await self.log(
+            member.guild,
+            "Join protection",
+            f"Member: {member.id}\nReason: {reason}\n{result}",
+        )
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
@@ -745,7 +957,9 @@ class MessageRaidMixin:
         if not config["enabled"] or self.is_trusted(member):
             return
         if self.store.get_state(member.guild.id, "quarantine", member.id):
-            await self._raid_quarantine(member, "Existing quarantine reapplied after rejoining")
+            await self._raid_quarantine(
+                member, "Existing quarantine reapplied after rejoining"
+            )
             return
         suspects = []
         raid_active = False
@@ -754,7 +968,9 @@ class MessageRaidMixin:
             lock = self._raid_locks.setdefault(member.guild.id, asyncio.Lock())
             async with lock:
                 now = time.time()
-                joins = self._recent_joins.setdefault(member.guild.id, deque(maxlen=1000))
+                joins = self._recent_joins.setdefault(
+                    member.guild.id, deque(maxlen=1000)
+                )
                 while joins and joins[0][0] < now - config["raid_window"]:
                     joins.popleft()
                 joins.append((now, member.id))
@@ -762,22 +978,30 @@ class MessageRaidMixin:
                 raid_active = bool(raid and raid["until"] > now)
                 if len(joins) >= config["raid_joins"] and not raid_active:
                     self.store.set_state(
-                        member.guild.id, "raid", "active", {"until": now + config["raid_cooldown"]}
+                        member.guild.id,
+                        "raid",
+                        "active",
+                        {"until": now + config["raid_cooldown"]},
                     )
                     raid_active = raid_started = True
                     suspects = list(dict.fromkeys(user_id for _, user_id in joins))
             if raid_started:
                 await self.log(
-                    member.guild, "Raid detected",
+                    member.guild,
+                    "Raid detected",
                     f"{len(suspects)} joins within {config['raid_window']} seconds. "
-                    f"New arrivals will be quarantined for {config['raid_cooldown']} seconds."
+                    f"New arrivals will be quarantined for {config['raid_cooldown']} seconds.",
                 )
             for user_id in suspects:
                 if user_id == member.id:
                     continue
                 suspect = await self.resolve_member(member.guild, user_id)
-                if suspect is not None and not self.store.get_state(member.guild.id, "quarantine", user_id):
-                    await self._raid_quarantine(suspect, "Joined during a detected raid")
+                if suspect is not None and not self.store.get_state(
+                    member.guild.id, "quarantine", user_id
+                ):
+                    await self._raid_quarantine(
+                        suspect, "Joined during a detected raid"
+                    )
             if raid_active:
                 await self._raid_quarantine(member, "Joined during an active raid")
                 return
@@ -786,7 +1010,9 @@ class MessageRaidMixin:
                 return
             age = (discord.utils.utcnow() - member.created_at).total_seconds() / 3600
             if not member.bot and age < config["min_account_age_hours"]:
-                await self._raid_quarantine(member, "Account is younger than the configured minimum age")
+                await self._raid_quarantine(
+                    member, "Account is younger than the configured minimum age"
+                )
                 return
         if config["verification"] and not member.bot:
             await self.mark_pending(member)
@@ -814,7 +1040,11 @@ class MessageRaidMixin:
             if now - timestamp > 300:
                 self._removed_messages.pop(message_id, None)
         for key, lock in list(self._automod_locks.items()):
-            if key not in self._message_events and not lock.locked() and not getattr(lock, "_waiters", None):
+            if (
+                key not in self._message_events
+                and not lock.locked()
+                and not getattr(lock, "_waiters", None)
+            ):
                 self._automod_locks.pop(key, None)
         guild_ids = {guild.id for guild in self.bot.guilds}
         for guild_id in list(self._recent_joins):
@@ -832,11 +1062,23 @@ class MessageRaidMixin:
             raid = self.store.get_state(guild.id, "raid", "active")
             if raid and raid["until"] <= now:
                 self.store.delete_state(guild.id, "raid", "active")
-            if not config["enabled"] or not config["verification"] or config["verification_timeout_minutes"] <= 0:
+            retry = self.store.get_state(guild.id, "config", "pending_refresh")
+            if not config["verification"] or retry:
+                await self.refresh_pending_members(guild, limit=25, retry_only=True)
+            if self.store.get_state(guild.id, "config", "quarantine_refresh"):
+                await self.refresh_quarantined_members(guild, limit=25, retry_only=True)
+            if (
+                not config["enabled"]
+                or not config["verification"]
+                or config["verification_timeout_minutes"] <= 0
+            ):
                 continue
             processed = 0
             for user_id, pending in self.store.states(guild.id, "pending"):
-                if now - pending.get("joined", now) < config["verification_timeout_minutes"] * 60:
+                if (
+                    now - pending.get("joined", now)
+                    < config["verification_timeout_minutes"] * 60
+                ):
                     continue
                 member = await self.resolve_member(guild, int(user_id))
                 if member is None or self.is_trusted(member):
@@ -850,13 +1092,18 @@ class MessageRaidMixin:
 
 class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
     security = app_commands.Group(
-        name="security", description="Configure server protection and verification.",
-        guild_only=True, default_permissions=discord.Permissions(administrator=True),
+        name="security",
+        description="Configure server protection and verification.",
+        guild_only=True,
+        default_permissions=discord.Permissions(administrator=True),
     )
 
     def __init__(self, bot):
         self.bot = bot
-        path = os.getenv("SECURITY_JSON_DATABASE") or Path(__file__).resolve().parent.parent / "data" / "bot.json"
+        path = (
+            os.getenv("SECURITY_JSON_DATABASE")
+            or Path(__file__).resolve().parent.parent / "data" / "bot.json"
+        )
         self.store = SecurityStore(path)
         self._settings = {}
         self._member_locks = weakref.WeakValueDictionary()
@@ -883,8 +1130,13 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
 
     async def interaction_check(self, interaction):
         if interaction.command and interaction.command.root_parent is self.security:
-            if not interaction.guild or interaction.user.id != interaction.guild.owner_id:
-                await self.respond(interaction, "Only the server owner can manage security.")
+            if (
+                not interaction.guild
+                or interaction.user.id != interaction.guild.owner_id
+            ):
+                await self.respond(
+                    interaction, "Only the server owner can manage security."
+                )
                 return False
         return True
 
@@ -926,7 +1178,11 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         return lock
 
     def is_trusted(self, member):
-        if member.id == member.guild.owner_id or self.bot.user and member.id == self.bot.user.id:
+        if (
+            member.id == member.guild.owner_id
+            or self.bot.user
+            and member.id == self.bot.user.id
+        ):
             return True
         config = self.settings(member.guild.id)
         return member.id in config["trusted_users"] or any(
@@ -943,13 +1199,21 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
 
     def can_manage(self, member):
         me = member.guild.me
-        return bool(me and member.id not in (member.guild.owner_id, me.id) and me.top_role > member.top_role)
+        return bool(
+            me
+            and member.id not in (member.guild.owner_id, me.id)
+            and me.top_role > member.top_role
+        )
 
     def safe_role(self, role):
         return bool(
-            role and not role.is_default() and not role.managed
+            role
+            and not role.is_default()
+            and not role.managed
             and role < role.guild.me.top_role
-            and not any(getattr(role.permissions, name) for name in DANGEROUS_PERMISSIONS)
+            and not any(
+                getattr(role.permissions, name) for name in DANGEROUS_PERMISSIONS
+            )
         )
 
     async def log(self, guild, title, description, color=None):
@@ -963,13 +1227,19 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             logger.warning("Security [%s] %s: %s", guild.id, title, description)
             return
         embed = discord.Embed(
-            title=title[:256], description=description[:4000],
-            color=color or discord.Color.orange(), timestamp=discord.utils.utcnow(),
+            title=title[:256],
+            description=description[:4000],
+            color=color or discord.Color.orange(),
+            timestamp=discord.utils.utcnow(),
         )
         try:
-            await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await channel.send(
+                embed=embed, allowed_mentions=discord.AllowedMentions.none()
+            )
         except discord.HTTPException:
-            logger.warning("Could not deliver security log for guild %s: %s", guild.id, title)
+            logger.warning(
+                "Could not deliver security log for guild %s: %s", guild.id, title
+            )
 
     async def _apply_gate(self, member, mode, channels=None):
         guild = member.guild
@@ -977,7 +1247,11 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         state = self.store.get_state(guild.id, "gate", member.id) or {"channels": {}}
         state["mode"] = mode
         failures = 0
-        channels = [channel for channel in (guild.channels if channels is None else channels) if not isinstance(channel, discord.CategoryChannel)]
+        channels = [
+            channel
+            for channel in (guild.channels if channels is None else channels)
+            if not isinstance(channel, discord.CategoryChannel)
+        ]
         for channel in channels:
             current = channel.overwrites_for(member)
             overwrite = copy.deepcopy(current)
@@ -995,17 +1269,25 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 allow, deny = current.pair()
                 state["channels"][key] = {"allow": allow.value, "deny": deny.value}
             allow, deny = overwrite.pair()
-            state["channels"][key].update(applied_allow=allow.value, applied_deny=deny.value)
+            state["channels"][key].update(
+                applied_allow=allow.value, applied_deny=deny.value
+            )
             self.store.set_state(guild.id, "gate", member.id, state)
             try:
-                await channel.set_permissions(member, overwrite=overwrite, reason=f"Security: {mode} access gate")
+                await channel.set_permissions(
+                    member, overwrite=overwrite, reason=f"Security: {mode} access gate"
+                )
             except discord.NotFound:
                 state["channels"].pop(key, None)
             except discord.HTTPException:
                 failures += 1
         self.store.set_state(guild.id, "gate", member.id, state)
         if failures:
-            await self.log(guild, "Access gate incomplete", f"Member {member.id}: could not restrict {failures} channels. Check permissions.")
+            await self.log(
+                guild,
+                "Access gate incomplete",
+                f"Member {member.id}: could not restrict {failures} channels. Check permissions.",
+            )
         return failures == 0
 
     async def _restore_gate(self, member):
@@ -1018,17 +1300,20 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             if channel:
                 current = channel.overwrites_for(member)
                 original = discord.PermissionOverwrite.from_pair(
-                    discord.Permissions(saved["allow"]), discord.Permissions(saved["deny"]),
+                    discord.Permissions(saved["allow"]),
+                    discord.Permissions(saved["deny"]),
                 )
                 applied = discord.PermissionOverwrite.from_pair(
-                    discord.Permissions(saved["applied_allow"]), discord.Permissions(saved["applied_deny"]),
+                    discord.Permissions(saved["applied_allow"]),
+                    discord.Permissions(saved["applied_deny"]),
                 )
                 for name in GATE_PERMISSIONS:
                     if getattr(current, name) == getattr(applied, name):
                         setattr(current, name, getattr(original, name))
                 try:
                     await channel.set_permissions(
-                        member, overwrite=None if current.is_empty() else current,
+                        member,
+                        overwrite=None if current.is_empty() else current,
                         reason="Security: restore member access",
                     )
                 except discord.NotFound:
@@ -1050,25 +1335,46 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             if existing_only and not state:
                 return "Quarantine was already released."
             if not self.can_manage(member) or self.is_trusted(member) and not state:
-                return "Failed: member is trusted, owns the server, or is above my role."
+                return (
+                    "Failed: member is trusted, owns the server, or is above my role."
+                )
             role = guild.get_role(self.settings(guild.id)["quarantine_role"] or 0)
             if not self.safe_role(role):
                 return "Failed: run /security setup to repair the quarantine role."
             retained = [r for r in member.roles if r.managed]
-            if any(any(getattr(r.permissions, name) for name in DANGEROUS_PERMISSIONS) for r in [guild.default_role, *retained]):
-                await self.log(guild, "Quarantine blocked", f"Member {member.id} has unremovable dangerous permissions. Use kick/ban or repair those roles.")
+            if any(
+                any(getattr(r.permissions, name) for name in DANGEROUS_PERMISSIONS)
+                for r in [guild.default_role, *retained]
+            ):
+                await self.log(
+                    guild,
+                    "Quarantine blocked",
+                    f"Member {member.id} has unremovable dangerous permissions. Use kick/ban or repair those roles.",
+                )
                 return "Failed: dangerous permissions on @everyone or a managed role cannot be removed."
             if not state:
                 state = {
-                    "roles": [r.id for r in member.roles if not r.is_default() and not r.managed and r != role],
-                    "reason": reason[:500], "at": time.time(),
+                    "roles": [
+                        r.id
+                        for r in member.roles
+                        if not r.is_default() and not r.managed and r != role
+                    ],
+                    "reason": reason[:500],
+                    "at": time.time(),
                     "pending": self.store.get_state(guild.id, "pending", member.id),
                 }
                 self.store.set_state(guild.id, "quarantine", member.id, state)
             try:
-                await member.edit(roles=[*retained, role], reason=f"Security quarantine: {reason}"[:512])
+                await member.edit(
+                    roles=[*retained, role],
+                    reason=f"Security quarantine: {reason}"[:512],
+                )
             except discord.HTTPException as error:
-                await self.log(guild, "Quarantine failed", f"Member {member.id}: {error}. Recovery snapshot retained.")
+                await self.log(
+                    guild,
+                    "Quarantine failed",
+                    f"Member {member.id}: {error}. Recovery snapshot retained.",
+                )
                 return "Failed: Discord could not remove roles. The recovery snapshot was saved."
             complete = await self._apply_gate(member, "quarantine")
             self.store.delete_state(guild.id, "pending", member.id)
@@ -1077,8 +1383,16 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                     await member.move_to(None, reason="Security quarantine")
                 except discord.HTTPException:
                     complete = False
-            await self.log(guild, "Member quarantined", f"Member: {member.id}\nReason: {reason}\nAccess gate: {'complete' if complete else 'incomplete; check permissions'}")
-            return "Quarantined." if complete else "Quarantined roles; some channel or voice restrictions failed. Check permissions."
+            await self.log(
+                guild,
+                "Member quarantined",
+                f"Member: {member.id}\nReason: {reason}\nAccess gate: {'complete' if complete else 'incomplete; check permissions'}",
+            )
+            return (
+                "Quarantined."
+                if complete
+                else "Quarantined roles; some channel or voice restrictions failed. Check permissions."
+            )
 
     async def release_member(self, member):
         async with self.member_lock(member.guild.id, member.id):
@@ -1092,7 +1406,11 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             if not self.can_manage(member):
                 return "Failed: this member is above my role."
             config = self.settings(guild.id)
-            roles = [r for r in member.roles if not r.is_default() and r.id != config["quarantine_role"]]
+            roles = [
+                r
+                for r in member.roles
+                if not r.is_default() and r.id != config["quarantine_role"]
+            ]
             missing = []
             for role_id in state["roles"]:
                 role = guild.get_role(role_id)
@@ -1104,30 +1422,52 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             await member.edit(roles=roles, reason="Security: owner released quarantine")
             pending = state.get("pending") if config["verification"] else None
             if pending:
-                self.store.set_state(guild.id, "pending", member.id, {"joined": time.time()})
-            restored = await self._apply_gate(member, "pending") if pending else await self._restore_gate(member)
+                self.store.set_state(
+                    guild.id, "pending", member.id, {"joined": time.time()}
+                )
+            restored = (
+                await self._apply_gate(member, "pending")
+                if pending
+                else await self._restore_gate(member)
+            )
             if not restored:
                 await self._apply_gate(member, "quarantine")
                 return "Release incomplete. Recovery records were retained; retry after repairing permissions."
             self.store.delete_state(guild.id, "quarantine", member.id)
-            await self.log(guild, "Quarantine released", f"Member {member.id}. Unrestorable role IDs: {', '.join(missing) or 'none'}.")
-            return "Quarantine released." + (f" Roles no longer manageable: {', '.join(missing)}." if missing else "")
+            await self.log(
+                guild,
+                "Quarantine released",
+                f"Member {member.id}. Unrestorable role IDs: {', '.join(missing) or 'none'}.",
+            )
+            return "Quarantine released." + (
+                f" Roles no longer manageable: {', '.join(missing)}." if missing else ""
+            )
 
     async def punish(self, member, reason):
         if self.is_trusted(member) or not self.can_manage(member):
-            await self.log(member.guild, "Security action blocked", f"Member {member.id}: trusted or above my role.\n{reason}")
+            await self.log(
+                member.guild,
+                "Security action blocked",
+                f"Member {member.id}: trusted or above my role.\n{reason}",
+            )
             return "Failed: member is trusted or above my role."
         action = self.settings(member.guild.id)["nuke_action"]
         if action == "quarantine":
             return await self.quarantine_member(member, reason)
         try:
             if action == "ban":
-                await member.ban(reason=f"Security: {reason}"[:512], delete_message_seconds=0)
+                await member.ban(
+                    reason=f"Security: {reason}"[:512], delete_message_seconds=0
+                )
             else:
                 await member.kick(reason=f"Security: {reason}"[:512])
         except discord.HTTPException:
             return await self.quarantine_member(member, reason)
-        await self.log(member.guild, "Security enforcement", f"Member {member.id}: {action}.\n{reason}")
+        await self.log(
+            member.guild,
+            "Security enforcement",
+            f"Member {member.id}: {action}.\n{reason}",
+        )
         return f"Applied {action}."
 
     async def mark_pending(self, member, existing_only=False):
@@ -1137,18 +1477,37 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             pending = self.store.get_state(guild.id, "pending", member.id)
             if existing_only and not pending:
                 return False
-            if self.is_trusted(member) and not pending or member.bot or self.store.get_state(guild.id, "quarantine", member.id):
+            if (
+                self.is_trusted(member)
+                and not pending
+                or member.bot
+                or self.store.get_state(guild.id, "quarantine", member.id)
+            ):
                 return False
             role = guild.get_role(config["unverified_role"] or 0)
-            if not self.safe_role(role) or not self.can_manage(member) or member.guild_permissions.administrator:
-                await self.log(guild, "Verification gate failed", f"Member {member.id}: check role hierarchy and verification roles.")
+            if (
+                not self.safe_role(role)
+                or not self.can_manage(member)
+                or member.guild_permissions.administrator
+            ):
+                await self.log(
+                    guild,
+                    "Verification gate failed",
+                    f"Member {member.id}: check role hierarchy and verification roles.",
+                )
                 return False
             if not self.store.get_state(guild.id, "pending", member.id):
-                self.store.set_state(guild.id, "pending", member.id, {"joined": time.time()})
+                self.store.set_state(
+                    guild.id, "pending", member.id, {"joined": time.time()}
+                )
             try:
                 await member.add_roles(role, reason="Security: verification required")
             except discord.HTTPException:
-                await self.log(guild, "Verification role failed", f"Could not mark member {member.id} unverified.")
+                await self.log(
+                    guild,
+                    "Verification role failed",
+                    f"Could not mark member {member.id} unverified.",
+                )
             return await self._apply_gate(member, "pending")
 
     async def release_pending(self, member):
@@ -1166,12 +1525,19 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             unverified = guild.get_role(config["unverified_role"] or 0)
             await member.add_roles(verified, reason="Security: verification completed")
             if unverified and unverified in member.roles:
-                await member.remove_roles(unverified, reason="Security: verification completed")
+                await member.remove_roles(
+                    unverified, reason="Security: verification completed"
+                )
             if not await self._restore_gate(member):
                 await self._apply_gate(member, "pending")
                 return False
             self.store.delete_state(guild.id, "pending", member.id)
-            await self.log(guild, "Member verified", f"Member {member.id} completed verification.", discord.Color.green())
+            await self.log(
+                guild,
+                "Member verified",
+                f"Member {member.id} completed verification.",
+                discord.Color.green(),
+            )
             return True
 
     async def begin_verification(self, interaction):
@@ -1185,63 +1551,110 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             await self.respond(interaction, "Verification is currently disabled.")
             return
         if self.store.get_state(guild.id, "quarantine", member.id):
-            await self.respond(interaction, "You are quarantined. Contact the server owner for review.")
+            await self.respond(
+                interaction, "You are quarantined. Contact the server owner for review."
+            )
             return
         raid = self.store.get_state(guild.id, "raid", "active") or {}
         if raid.get("until", 0) > time.time():
-            await self.respond(interaction, "Verification is paused while raid protection is active. Please try again later.")
+            await self.respond(
+                interaction,
+                "Verification is paused while raid protection is active. Please try again later.",
+            )
             return
-        if self.is_trusted(member) or config["verified_role"] in [role.id for role in member.roles] and not self.store.get_state(guild.id, "pending", member.id):
+        if (
+            self.is_trusted(member)
+            or config["verified_role"] in [role.id for role in member.roles]
+            and not self.store.get_state(guild.id, "pending", member.id)
+        ):
             await self.respond(interaction, "You are already verified.")
             return
-        if (discord.utils.utcnow() - member.created_at).total_seconds() < config["min_account_age_hours"] * 3600:
-            await self.respond(interaction, "Your account is too new for this server. Contact the server owner.")
+        if (discord.utils.utcnow() - member.created_at).total_seconds() < config[
+            "min_account_age_hours"
+        ] * 3600:
+            await self.respond(
+                interaction,
+                "Your account is too new for this server. Contact the server owner.",
+            )
             return
         key = (guild.id, member.id)
         previous = self._challenges.get(key, {})
         if previous.get("blocked_until", 0) > time.time():
-            await self.respond(interaction, "Too many attempts. Please wait five minutes.")
+            await self.respond(
+                interaction, "Too many attempts. Please wait five minutes."
+            )
             return
         if previous.get("issued", 0) + 5 > time.time():
-            await self.respond(interaction, "Please wait a few seconds before requesting another challenge.")
+            await self.respond(
+                interaction,
+                "Please wait a few seconds before requesting another challenge.",
+            )
             return
         left, right = secrets.randbelow(40) + 10, secrets.randbelow(40) + 10
         token = secrets.token_hex(16)
         self._challenges[key] = {
-            "answer": str(left + right), "token": token, "expires": time.time() + 120,
-            "issued": time.time(), "failures": previous.get("failures", 0),
+            "answer": str(left + right),
+            "token": token,
+            "expires": time.time() + 120,
+            "issued": time.time(),
+            "failures": previous.get("failures", 0),
         }
-        await interaction.response.send_modal(VerificationModal(self, member.id, token, left, right))
+        await interaction.response.send_modal(
+            VerificationModal(self, member.id, token, left, right)
+        )
 
     async def complete_verification(self, interaction, token, answer):
         guild = interaction.guild
         key = (guild.id, interaction.user.id)
         challenge = self._challenges.get(key)
-        if not challenge or challenge.get("token") != token or challenge.get("expires", 0) < time.time():
-            await self.respond(interaction, "This challenge expired. Request a new one with /verify.")
+        if (
+            not challenge
+            or challenge.get("token") != token
+            or challenge.get("expires", 0) < time.time()
+        ):
+            await self.respond(
+                interaction, "This challenge expired. Request a new one with /verify."
+            )
             return
         challenge["token"] = None
-        if not secrets.compare_digest(answer.strip().encode(), challenge["answer"].encode()):
+        if not secrets.compare_digest(
+            answer.strip().encode(), challenge["answer"].encode()
+        ):
             challenge["failures"] += 1
             if challenge["failures"] >= 5:
                 challenge["blocked_until"] = time.time() + 300
-            await self.respond(interaction, "Incorrect answer. Request a new challenge with /verify.")
+            await self.respond(
+                interaction, "Incorrect answer. Request a new challenge with /verify."
+            )
             return
         config = self.settings(guild.id)
         raid = self.store.get_state(guild.id, "raid", "active") or {}
-        if not config["enabled"] or not config["verification"] or raid.get("until", 0) > time.time():
-            await self.respond(interaction, "Verification is temporarily unavailable. Try again later.")
+        if (
+            not config["enabled"]
+            or not config["verification"]
+            or raid.get("until", 0) > time.time()
+        ):
+            await self.respond(
+                interaction, "Verification is temporarily unavailable. Try again later."
+            )
             return
         await interaction.response.defer(ephemeral=True)
         member = await self.resolve_member(guild, interaction.user.id)
         if member is None or self.store.get_state(guild.id, "quarantine", member.id):
-            await self.respond(interaction, "Quarantined members require review by the server owner.")
+            await self.respond(
+                interaction, "Quarantined members require review by the server owner."
+            )
             return
         if await self.release_pending(member):
             self._challenges.pop(key, None)
-            await self.respond(interaction, "Verification complete. You can now access the server.")
+            await self.respond(
+                interaction, "Verification complete. You can now access the server."
+            )
         else:
-            await self.respond(interaction, "Verification could not restore access. Please contact the server owner.")
+            await self.respond(
+                interaction,
+                "Verification could not restore access. Please contact the server owner.",
+            )
 
     @tasks.loop(seconds=30)
     async def maintenance(self):
@@ -1250,10 +1663,15 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             self._nuke_cleanup()
             now = time.time()
             self._challenges = {
-                key: value for key, value in self._challenges.items()
+                key: value
+                for key, value in self._challenges.items()
                 if max(value.get("expires", 0), value.get("blocked_until", 0)) > now
             }
-            self._log_times = {key: value for key, value in self._log_times.items() if time.monotonic() - value < 60}
+            self._log_times = {
+                key: value
+                for key, value in self._log_times.items()
+                if time.monotonic() - value < 60
+            }
         except Exception:
             logger.exception("Security maintenance failed")
 
@@ -1266,7 +1684,11 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         guild = channel.guild
         if not self.settings(guild.id)["enabled"]:
             return
-        ids = {int(key) for kind in ("pending", "quarantine") for key, _ in self.store.states(guild.id, kind)}
+        ids = {
+            int(key)
+            for kind in ("pending", "quarantine")
+            for key, _ in self.store.states(guild.id, kind)
+        }
         for member_id in ids:
             member = await self.resolve_member(guild, member_id)
             if member:
@@ -1295,85 +1717,362 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         if self.store.get_state(after.guild.id, "quarantine", after.id):
             role_id = self.settings(after.guild.id)["quarantine_role"]
             if role_id not in [role.id for role in after.roles] or any(
-                not role.is_default() and not role.managed and role.id != role_id for role in after.roles
+                not role.is_default() and not role.managed and role.id != role_id
+                for role in after.roles
             ):
-                await self.quarantine_member(after, "Quarantine role tampering", existing_only=True)
+                await self.quarantine_member(
+                    after, "Quarantine role tampering", existing_only=True
+                )
         elif self.store.get_state(after.guild.id, "pending", after.id):
             await self.mark_pending(after, existing_only=True)
 
-    @security.command(name="setup", description="Create protection roles, logging, and an optional verification panel.")
+    def validate_setup_permissions(self, guild):
+        missing = [
+            name.replace("_", " ")
+            for name in REQUIRED_PERMISSIONS
+            if not getattr(guild.me.guild_permissions, name)
+        ]
+        if missing:
+            raise ValueError(f"Missing bot permissions: {', '.join(missing)}.")
+        if any(
+            getattr(guild.default_role.permissions, name)
+            for name in DANGEROUS_PERMISSIONS
+        ):
+            raise ValueError(
+                "Remove dangerous management permissions from @everyone before enabling protection."
+            )
+
+    async def apply_role_restrictions(self, guild, config):
+        for channel in sorted(
+            guild.channels,
+            key=lambda item: not isinstance(item, discord.CategoryChannel),
+        ):
+            for key in ("quarantine_role", "unverified_role"):
+                role = guild.get_role(config[key] or 0)
+                if not self.safe_role(role):
+                    raise ValueError(
+                        f"Choose a safe {key.replace('_', ' ')} below the bot's role."
+                    )
+                overwrite = channel.overwrites_for(role)
+                for name in GATE_PERMISSIONS:
+                    setattr(overwrite, name, False)
+                if (
+                    key == "unverified_role"
+                    and channel.id == config["verification_channel"]
+                ):
+                    overwrite.view_channel = True
+                    overwrite.send_messages = True
+                    overwrite.use_application_commands = True
+                await channel.set_permissions(
+                    role, overwrite=overwrite, reason="Security access restrictions"
+                )
+
+    async def setup_protection(
+        self, guild, log_channel=None, verification_channel=None
+    ):
+        self.validate_setup_permissions(guild)
+        config = self.settings(guild.id)
+        expected = copy.deepcopy(config)
+        log_channel = log_channel or guild.get_channel(config["log_channel"] or 0)
+        verification_channel = verification_channel or guild.get_channel(
+            config["verification_channel"] or 0
+        )
+        if (
+            verification_channel
+            and log_channel
+            and verification_channel.id == log_channel.id
+        ):
+            raise ValueError("Choose separate logging and verification channels.")
+        for channel in (log_channel, verification_channel):
+            if channel is not None:
+                self.validate_message_channel(guild, channel)
+        for key, name in (
+            ("quarantine_role", "Quarantined"),
+            ("unverified_role", "Unverified"),
+            ("verified_role", "Verified"),
+        ):
+            role = guild.get_role(config[key] or 0)
+            if role and not self.safe_role(role):
+                raise ValueError(
+                    f"Repair the {name} role permissions or move my role above it, then retry."
+                )
+        for key, name in (
+            ("quarantine_role", "Quarantined"),
+            ("unverified_role", "Unverified"),
+            ("verified_role", "Verified"),
+        ):
+            if guild.get_role(config[key] or 0) is None:
+                role = await guild.create_role(
+                    name=name,
+                    permissions=discord.Permissions.none(),
+                    reason="Security setup",
+                )
+                self.check_configuration(guild.id, expected)
+                config = self.settings(guild.id)
+                config[key] = role.id
+                self.save_settings(guild.id)
+                expected = copy.deepcopy(config)
+        if log_channel is None:
+            log_channel = await guild.create_text_channel(
+                "security-logs",
+                overwrites={
+                    guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                    guild.me: discord.PermissionOverwrite(
+                        view_channel=True, send_messages=True, embed_links=True
+                    ),
+                },
+                reason="Security setup",
+            )
+        if verification_channel is None and expected["verification"]:
+            self.check_configuration(guild.id, expected)
+            verification_channel = await guild.create_text_channel(
+                "verification",
+                overwrites={
+                    guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                    guild.me: discord.PermissionOverwrite(
+                        view_channel=True, send_messages=True, embed_links=True
+                    ),
+                },
+                reason="Security verification repair",
+            )
+        self.check_configuration(guild.id, expected)
+        candidate = copy.deepcopy(expected)
+        candidate["log_channel"] = log_channel.id
+        if verification_channel:
+            candidate["verification_channel"] = verification_channel.id
+            candidate["verification"] = True
+        await self.apply_role_restrictions(guild, candidate)
+        self.check_configuration(guild.id, expected)
+        config = self.settings(guild.id)
+        config.update(
+            log_channel=candidate["log_channel"],
+            verification_channel=candidate["verification_channel"],
+            verification=candidate["verification"],
+            enabled=True,
+        )
+        self.save_settings(guild.id)
+        warnings = await self.refresh_pending_members(guild)
+        warnings.extend(await self.refresh_quarantined_members(guild, limit=25))
+        if verification_channel:
+            try:
+                await self._send_verification_panel(verification_channel)
+            except discord.HTTPException:
+                warnings.append(
+                    "Security is enabled, but the verification panel could not be posted. Retry Post verification panel."
+                )
+        return warnings
+
+    def check_configuration(self, guild_id, expected):
+        if self.settings(guild_id) != expected:
+            raise ValueError(
+                "Security settings changed during this operation. Reload before retrying; some Discord permissions may already have changed."
+            )
+
+    async def repair_protection(self, guild):
+        self.validate_setup_permissions(guild)
+        expected = copy.deepcopy(self.settings(guild.id))
+        if not all(
+            self.safe_role(guild.get_role(expected[key] or 0))
+            for key in ("quarantine_role", "unverified_role", "verified_role")
+        ):
+            raise ValueError(
+                "Choose valid protection roles, or run security setup to create missing roles."
+            )
+        if expected["verification"]:
+            self.validate_message_channel(
+                guild, guild.get_channel(expected["verification_channel"] or 0)
+            )
+        await self.apply_role_restrictions(guild, expected)
+        self.check_configuration(guild.id, expected)
+        warnings = await self.refresh_pending_members(guild)
+        warnings.extend(await self.refresh_quarantined_members(guild, limit=25))
+        return warnings
+
+    async def refresh_quarantined_members(self, guild, limit=25, retry_only=False):
+        records = dict(self.store.states(guild.id, "quarantine"))
+        queued = self.store.get_state(guild.id, "config", "quarantine_refresh") or []
+        member_ids = list(
+            dict.fromkeys(queued if retry_only and queued else [*queued, *records])
+        )
+        attempted = member_ids[:limit]
+        failures = []
+        for member_id in attempted:
+            if member_id not in records:
+                continue
+            try:
+                member = await self.resolve_member(guild, int(member_id))
+                if member is None:
+                    continue
+                result = await self.quarantine_member(
+                    member, "Security restrictions repaired", existing_only=True
+                )
+                if result not in ("Quarantined.", "Quarantine was already released."):
+                    failures.append(member_id)
+            except discord.HTTPException:
+                failures.append(member_id)
+                logger.exception(
+                    "Could not refresh quarantine access for member %s in guild %s",
+                    member_id,
+                    guild.id,
+                )
+        remaining = [
+            member_id for member_id in member_ids if member_id not in attempted
+        ]
+        retry = [*remaining, *failures]
+        if retry:
+            self.store.set_state(guild.id, "config", "quarantine_refresh", retry)
+            return [
+                f"Quarantine repair is still pending for {len(retry)} member(s). Check permissions; repairs will retry automatically."
+            ]
+        self.store.delete_state(guild.id, "config", "quarantine_refresh")
+        return []
+
+    def validate_message_channel(self, guild, channel):
+        if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild.id:
+            raise ValueError("Choose a text channel in this server.")
+        permissions = channel.permissions_for(guild.me)
+        if not (
+            permissions.view_channel
+            and permissions.send_messages
+            and permissions.embed_links
+        ):
+            raise ValueError(
+                f"The bot needs View Channel, Send Messages, and Embed Links in #{channel.name}."
+            )
+
+    async def configure_verification(self, guild, channel):
+        config = self.settings(guild.id)
+        if not config["enabled"] or not all(
+            self.safe_role(guild.get_role(config[key] or 0))
+            for key in ("quarantine_role", "unverified_role", "verified_role")
+        ):
+            raise ValueError("Set up security first to create valid protection roles.")
+        self.validate_message_channel(guild, channel)
+        if channel.id == config["log_channel"]:
+            raise ValueError("Choose a channel separate from security logs.")
+        expected = copy.deepcopy(config)
+        candidate = {
+            **expected,
+            "verification_channel": channel.id,
+            "verification": True,
+        }
+        await self.apply_role_restrictions(guild, candidate)
+        self.check_configuration(guild.id, expected)
+        config = self.settings(guild.id)
+        config.update(verification_channel=channel.id, verification=True)
+        self.save_settings(guild.id)
+        warnings = await self.refresh_pending_members(guild)
+        try:
+            await self._send_verification_panel(channel)
+        except discord.HTTPException:
+            warnings.append(
+                "Verification is enabled, but its panel could not be posted. Retry Post verification panel."
+            )
+        return warnings
+
+    async def refresh_pending_members(self, guild, limit=None, retry_only=False):
+        locks = getattr(self, "_pending_refresh_locks", None)
+        if locks is None:
+            self._pending_refresh_locks = locks = {}
+        async with locks.setdefault(guild.id, asyncio.Lock()):
+            pending = dict(self.store.states(guild.id, "pending"))
+            queued = self.store.get_state(guild.id, "config", "pending_refresh") or []
+            member_ids = list(
+                dict.fromkeys(queued if retry_only and queued else [*queued, *pending])
+            )
+            attempted = member_ids if limit is None else member_ids[:limit]
+            failures = []
+            for member_id in attempted:
+                if member_id not in pending:
+                    continue
+                try:
+                    member = await self.resolve_member(guild, int(member_id))
+                    if member is None:
+                        failures.append(member_id)
+                        continue
+                    if self.store.get_state(guild.id, "quarantine", member.id):
+                        continue
+                    config = self.settings(guild.id)
+                    if config["verification"]:
+                        success = await self.mark_pending(member, existing_only=True)
+                    else:
+                        success = await self.release_pending(member)
+                    if not success:
+                        failures.append(member_id)
+                except discord.HTTPException:
+                    failures.append(member_id)
+                    logger.exception(
+                        "Could not refresh verification access for member %s in guild %s",
+                        member_id,
+                        guild.id,
+                    )
+            remaining = [
+                member_id for member_id in member_ids if member_id not in attempted
+            ]
+            retry = [*remaining, *failures]
+            if retry:
+                self.store.set_state(guild.id, "config", "pending_refresh", retry)
+            else:
+                self.store.delete_state(guild.id, "config", "pending_refresh")
+            if failures:
+                return [
+                    f"Settings saved, but {len(failures)} pending member access change(s) could not be applied. Check bot permissions; access changes will retry automatically."
+                ]
+            return []
+
+    def set_raid_hold(self, guild_id, active):
+        if active:
+            config = self.settings(guild_id)
+            if not config["enabled"] or not config["antiraid"]:
+                raise ValueError(
+                    "Enable security and anti-raid protection before starting a raid hold."
+                )
+            self.store.set_state(
+                guild_id,
+                "raid",
+                "active",
+                {"until": time.time() + config["raid_cooldown"]},
+            )
+        else:
+            self.store.delete_state(guild_id, "raid", "active")
+            self._recent_joins.pop(guild_id, None)
+
+    @security.command(
+        name="setup",
+        description="Create protection roles, logging, and an optional verification panel.",
+    )
     async def security_setup(
-        self, interaction: discord.Interaction,
+        self,
+        interaction: discord.Interaction,
         log_channel: discord.TextChannel = None,
         verification_channel: discord.TextChannel = None,
     ):
         await interaction.response.defer(ephemeral=True)
-        guild = interaction.guild
-        required = (
-            "view_audit_log", "manage_roles", "manage_channels", "manage_messages",
-            "manage_webhooks", "moderate_members", "kick_members", "ban_members",
-        )
-        missing = [name.replace("_", " ") for name in required if not getattr(guild.me.guild_permissions, name)]
-        if missing:
-            await self.respond(interaction, f"Missing bot permissions: {', '.join(missing)}.")
-            return
-        if any(getattr(guild.default_role.permissions, name) for name in DANGEROUS_PERMISSIONS):
-            await self.respond(interaction, "Remove dangerous management permissions from @everyone before enabling protection.")
-            return
-        config = self.settings(guild.id)
-        if verification_channel and verification_channel == log_channel:
-            await self.respond(interaction, "Choose separate logging and verification channels.")
-            return
-        for key, name in (
-            ("quarantine_role", "Quarantined"), ("unverified_role", "Unverified"), ("verified_role", "Verified"),
-        ):
-            role = guild.get_role(config[key] or 0)
-            if role and not self.safe_role(role):
-                await self.respond(interaction, f"Repair the {name} role permissions or move my role above it, then retry.")
-                return
-            if role is None:
-                role = await guild.create_role(name=name, permissions=discord.Permissions.none(), reason="Security setup")
-                config[key] = role.id
-                self.save_settings(guild.id)
-        if log_channel is None:
-            log_channel = guild.get_channel(config["log_channel"] or 0)
-        if log_channel is None:
-            log_channel = await guild.create_text_channel(
-                "security-logs", overwrites={
-                    guild.default_role: discord.PermissionOverwrite(view_channel=False),
-                    guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True),
-                }, reason="Security setup",
+        try:
+            warnings = await self.setup_protection(
+                interaction.guild, log_channel, verification_channel
             )
-        config["log_channel"] = log_channel.id
-        if verification_channel:
-            config["verification_channel"] = verification_channel.id
-            config["verification"] = True
-        if config["verification_channel"] == log_channel.id:
-            await self.respond(interaction, "The verification channel must be separate from security logs.")
+            config = self.settings(interaction.guild.id)
+        except ValueError as error:
+            await self.respond(interaction, str(error))
             return
-        self.save_settings(guild.id)
-        for channel in sorted(guild.channels, key=lambda item: not isinstance(item, discord.CategoryChannel)):
-            for key in ("quarantine_role", "unverified_role"):
-                role = guild.get_role(config[key])
-                overwrite = channel.overwrites_for(role)
-                for name in GATE_PERMISSIONS:
-                    setattr(overwrite, name, False)
-                if key == "unverified_role" and channel.id == config["verification_channel"]:
-                    overwrite.view_channel = True
-                    overwrite.send_messages = True
-                    overwrite.use_application_commands = True
-                await channel.set_permissions(role, overwrite=overwrite, reason="Security access restrictions")
-        if verification_channel:
-            await self._send_verification_panel(verification_channel)
-        config["enabled"] = True
-        self.save_settings(guild.id)
-        await self.log(guild, "Security enabled", f"Configured by server owner {interaction.user.id}.", discord.Color.green())
+        await self.log(
+            interaction.guild,
+            "Security enabled",
+            f"Configured by server owner {interaction.user.id}.",
+            discord.Color.green(),
+        )
         await self.respond(
             interaction,
             "Security enabled. Anti-nuke, raid detection, spam and content filters are active. "
-            + ("New members must complete verification. " if config["verification"] else "Add verification with /security panel. ")
+            + (
+                "New members must complete verification. "
+                if config["verification"]
+                else "Add verification with /security panel. "
+            )
             + "Use /security status and /security configure to review limits. Only explicitly trusted users and roles bypass protection. "
-            "Keep my role above the members I protect against. Existing members are not automatically gated.",
+            "Keep my role above the members I protect against. Existing members are not automatically gated."
+            + (" " + " ".join(warnings) if warnings else ""),
         )
 
     async def _send_verification_panel(self, channel):
@@ -1382,19 +2081,42 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             description="Press Verify and answer the challenge to unlock access. If you are quarantined, contact the server owner.",
             color=discord.Color.blurple(),
         )
-        await channel.send(embed=embed, view=self._verification_view, allowed_mentions=discord.AllowedMentions.none())
+        await channel.send(
+            embed=embed,
+            view=self._verification_view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
-    @security.command(name="status", description="Show active protections, limits, and permission problems.")
+    @security.command(
+        name="status",
+        description="Show active protections, limits, and permission problems.",
+    )
     async def security_status(self, interaction: discord.Interaction):
         guild = interaction.guild
         config = self.settings(guild.id)
-        embed = discord.Embed(title="Server security", color=discord.Color.green() if config["enabled"] else discord.Color.orange())
-        embed.add_field(
-            name="Protection", inline=False,
-            value="\n".join(f"{key.title()}: {'on' if config[key] else 'off'}" for key in ("enabled", "antinuke", "antiraid", "automod", "verification")),
+        embed = discord.Embed(
+            title="Server security",
+            color=discord.Color.green()
+            if config["enabled"]
+            else discord.Color.orange(),
         )
         embed.add_field(
-            name="Limits", inline=False,
+            name="Protection",
+            inline=False,
+            value="\n".join(
+                f"{key.title()}: {'on' if config[key] else 'off'}"
+                for key in (
+                    "enabled",
+                    "antinuke",
+                    "antiraid",
+                    "automod",
+                    "verification",
+                )
+            ),
+        )
+        embed.add_field(
+            name="Limits",
+            inline=False,
             value=(
                 f"Anti-nuke: {config['nuke_limit']} actions / {config['nuke_window']}s; {config['nuke_action']}\n"
                 f"Raid: {config['raid_joins']} joins / {config['raid_window']}s; {config['raid_cooldown']}s cooldown\n"
@@ -1406,43 +2128,98 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         problems = []
         for key in ("quarantine_role", "unverified_role", "verified_role"):
             if not self.safe_role(guild.get_role(config[key] or 0)):
-                problems.append(f"Repair {key.replace('_', ' ')} using /security setup.")
-        for name in ("view_audit_log", "manage_roles", "manage_channels", "manage_messages", "manage_webhooks", "moderate_members", "kick_members", "ban_members"):
+                problems.append(
+                    f"Repair {key.replace('_', ' ')} using /security setup."
+                )
+        for name in (
+            "view_audit_log",
+            "manage_roles",
+            "manage_channels",
+            "manage_messages",
+            "manage_webhooks",
+            "moderate_members",
+            "kick_members",
+            "ban_members",
+        ):
             if not getattr(guild.me.guild_permissions, name):
                 problems.append(f"Missing {name.replace('_', ' ')} permission.")
         if not self.bot.intents.members or not self.bot.intents.message_content:
-            problems.append("Enable Members and Message Content intents in code and the Developer Portal.")
+            problems.append(
+                "Enable Members and Message Content intents in code and the Developer Portal."
+            )
         if not self.bot.intents.moderation:
             problems.append("Enable the moderation event intent.")
-        if config["verification"] and not guild.get_channel(config["verification_channel"] or 0):
+        if config["verification"] and not guild.get_channel(
+            config["verification_channel"] or 0
+        ):
             problems.append("Verification channel is missing; run /security panel.")
-        if any(getattr(guild.default_role.permissions, name) for name in DANGEROUS_PERMISSIONS):
-            problems.append("@everyone has dangerous permissions; quarantine may be ineffective.")
-        embed.add_field(name="Checks", value="\n".join(problems)[:1024] or "Required roles, intents, and server permissions are available.", inline=False)
+        if any(
+            getattr(guild.default_role.permissions, name)
+            for name in DANGEROUS_PERMISSIONS
+        ):
+            problems.append(
+                "@everyone has dangerous permissions; quarantine may be ineffective."
+            )
+        embed.add_field(
+            name="Checks",
+            value="\n".join(problems)[:1024]
+            or "Required roles, intents, and server permissions are available.",
+            inline=False,
+        )
         await self.respond(interaction, embed=embed)
 
-    @security.command(name="settings", description="Show the server's saved security configuration.")
+    @security.command(
+        name="settings", description="Show the server's saved security configuration."
+    )
     async def security_settings(self, interaction: discord.Interaction):
         config = json.dumps(self.settings(interaction.guild.id), indent=2)
-        await self.respond(interaction, embed=discord.Embed(title="Security settings", description=f"```json\n{config[:3900]}\n```"))
+        await self.respond(
+            interaction,
+            embed=discord.Embed(
+                title="Security settings", description=f"```json\n{config[:3900]}\n```"
+            ),
+        )
 
-    @security.command(name="configure", description="Change a protection toggle, threshold, or anti-nuke action.")
-    async def security_configure(self, interaction: discord.Interaction, setting: str, value: str):
+    @security.command(
+        name="configure",
+        description="Change a protection toggle, threshold, or anti-nuke action.",
+    )
+    async def security_configure(
+        self, interaction: discord.Interaction, setting: str, value: str
+    ):
         config = self.settings(interaction.guild.id)
-        booleans = {key for key, default in DEFAULTS.items() if isinstance(default, bool)}
+        booleans = {
+            key for key, default in DEFAULTS.items() if isinstance(default, bool)
+        }
         if setting in booleans:
             if value.casefold() not in ("on", "off", "true", "false"):
                 await self.respond(interaction, "Use on or off for this setting.")
                 return
             parsed = value.casefold() in ("on", "true")
-            if parsed and setting in ("enabled", "verification") and not all(
-                self.safe_role(interaction.guild.get_role(config[key] or 0))
-                for key in ("quarantine_role", "verified_role", "unverified_role")
+            if (
+                parsed
+                and setting in ("enabled", "verification")
+                and not all(
+                    self.safe_role(interaction.guild.get_role(config[key] or 0))
+                    for key in ("quarantine_role", "verified_role", "unverified_role")
+                )
             ):
-                await self.respond(interaction, "Run /security setup first to create valid protection roles.")
+                await self.respond(
+                    interaction,
+                    "Run /security setup first to create valid protection roles.",
+                )
                 return
-            if parsed and setting == "verification" and not interaction.guild.get_channel(config["verification_channel"] or 0):
-                await self.respond(interaction, "Run /security panel to choose a verification channel first.")
+            if (
+                parsed
+                and setting == "verification"
+                and not interaction.guild.get_channel(
+                    config["verification_channel"] or 0
+                )
+            ):
+                await self.respond(
+                    interaction,
+                    "Run /security panel to choose a verification channel first.",
+                )
                 return
         elif setting in LIMITS:
             minimum, maximum = LIMITS[setting]
@@ -1451,68 +2228,126 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             except ValueError:
                 parsed = minimum - 1
             if not minimum <= parsed <= maximum:
-                await self.respond(interaction, f"Use a whole number from {minimum} to {maximum}.")
+                await self.respond(
+                    interaction, f"Use a whole number from {minimum} to {maximum}."
+                )
                 return
         elif setting == "nuke_action" and value in ("quarantine", "kick", "ban"):
             parsed = value
         else:
-            await self.respond(interaction, "Choose a suggested setting. Anti-nuke actions are quarantine, kick, or ban.")
+            await self.respond(
+                interaction,
+                "Choose a suggested setting. Anti-nuke actions are quarantine, kick, or ban.",
+            )
             return
         await interaction.response.defer(ephemeral=True)
         config[setting] = parsed
         self.save_settings(interaction.guild.id)
         result = f"{setting} set to {parsed}."
         if setting == "verification" and not parsed:
-            for member_id, _ in self.store.states(interaction.guild.id, "pending"):
-                member = await self.resolve_member(interaction.guild, int(member_id))
-                if member and not self.store.get_state(interaction.guild.id, "quarantine", member.id):
-                    await self.release_pending(member)
-            result += " Pending verification gates were released where permissions allowed."
+            warnings = await self.refresh_pending_members(interaction.guild)
+            result += (
+                " " + " ".join(warnings)
+                if warnings
+                else " Pending verification gates were released."
+            )
         if setting == "enabled" and not parsed:
             result += " Existing quarantine and verification restrictions remain until released."
-        await self.log(interaction.guild, "Configuration changed", f"Owner {interaction.user.id}: {result}")
+        await self.log(
+            interaction.guild,
+            "Configuration changed",
+            f"Owner {interaction.user.id}: {result}",
+        )
         await self.respond(interaction, result)
 
     @security_configure.autocomplete("setting")
     async def configure_options(self, interaction, current):
-        names = [key for key, value in DEFAULTS.items() if isinstance(value, bool)] + list(LIMITS) + ["nuke_action"]
-        return [app_commands.Choice(name=name, value=name) for name in names if current.casefold() in name][:25]
+        names = (
+            [key for key, value in DEFAULTS.items() if isinstance(value, bool)]
+            + list(LIMITS)
+            + ["nuke_action"]
+        )
+        return [
+            app_commands.Choice(name=name, value=name)
+            for name in names
+            if current.casefold() in name
+        ][:25]
 
-    @security.command(name="trust", description="Add or remove an explicit security bypass for a user or role.")
+    @security.command(
+        name="trust",
+        description="Add or remove an explicit security bypass for a user or role.",
+    )
     async def security_trust(
-        self, interaction: discord.Interaction, action: Literal["add", "remove"],
-        member: discord.Member = None, role: discord.Role = None,
+        self,
+        interaction: discord.Interaction,
+        action: Literal["add", "remove"],
+        member: discord.Member = None,
+        role: discord.Role = None,
     ):
         if (member is None) == (role is None):
             await self.respond(interaction, "Choose exactly one member or role.")
             return
         config = self.settings(interaction.guild.id)
         target = member or role
-        if role and (role.is_default() or role.id in (config["quarantine_role"], config["unverified_role"], config["verified_role"])):
-            await self.respond(interaction, "Everyone and protection roles cannot be trusted.")
+        if role and (
+            role.is_default()
+            or role.id
+            in (
+                config["quarantine_role"],
+                config["unverified_role"],
+                config["verified_role"],
+            )
+        ):
+            await self.respond(
+                interaction, "Everyone and protection roles cannot be trusted."
+            )
             return
-        if member and action == "add" and self.store.get_state(interaction.guild.id, "quarantine", member.id):
-            await self.respond(interaction, "Release this member from quarantine before trusting them.")
+        if (
+            member
+            and action == "add"
+            and self.store.get_state(interaction.guild.id, "quarantine", member.id)
+        ):
+            await self.respond(
+                interaction, "Release this member from quarantine before trusting them."
+            )
             return
         key = "trusted_users" if member else "trusted_roles"
         if action == "add" and target.id not in config[key]:
             if len(config[key]) >= 100:
-                await self.respond(interaction, "This trust list is full. Remove an existing entry first.")
+                await self.respond(
+                    interaction,
+                    "This trust list is full. Remove an existing entry first.",
+                )
                 return
             config[key].append(target.id)
         elif action == "remove" and target.id in config[key]:
             config[key].remove(target.id)
         self.save_settings(interaction.guild.id)
-        await self.log(interaction.guild, "Trust list changed", f"Owner {interaction.user.id}: {action} {key} ID {target.id}.")
-        await self.respond(interaction, f"{action.title()} applied for {target.id}. Trusted members bypass automatic protection.")
+        await self.log(
+            interaction.guild,
+            "Trust list changed",
+            f"Owner {interaction.user.id}: {action} {key} ID {target.id}.",
+        )
+        await self.respond(
+            interaction,
+            f"{action.title()} applied for {target.id}. Trusted members bypass automatic protection.",
+        )
 
-    @security.command(name="exempt", description="Add or remove an auto-moderation exemption.")
+    @security.command(
+        name="exempt", description="Add or remove an auto-moderation exemption."
+    )
     async def security_exempt(
-        self, interaction: discord.Interaction, action: Literal["add", "remove"],
-        channel: discord.TextChannel = None, role: discord.Role = None,
+        self,
+        interaction: discord.Interaction,
+        action: Literal["add", "remove"],
+        channel: discord.TextChannel = None,
+        role: discord.Role = None,
     ):
         if (channel is None) == (role is None) or role and role.is_default():
-            await self.respond(interaction, "Choose exactly one text channel or a role other than @everyone.")
+            await self.respond(
+                interaction,
+                "Choose exactly one text channel or a role other than @everyone.",
+            )
             return
         config = self.settings(interaction.guild.id)
         key = "exempt_channels" if channel else "exempt_roles"
@@ -1525,19 +2360,28 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         elif action == "remove" and target.id in config[key]:
             config[key].remove(target.id)
         self.save_settings(interaction.guild.id)
-        await self.respond(interaction, f"Auto-moderation exemption {action} applied for {target.id}.")
+        await self.respond(
+            interaction, f"Auto-moderation exemption {action} applied for {target.id}."
+        )
 
-    @security.command(name="filter", description="Manage blocked words or attachment extensions.")
+    @security.command(
+        name="filter", description="Manage blocked words or attachment extensions."
+    )
     async def security_filter(
-        self, interaction: discord.Interaction, action: Literal["add", "remove", "clear"],
-        kind: Literal["word", "extension"], value: app_commands.Range[str, 1, 100] = None,
+        self,
+        interaction: discord.Interaction,
+        action: Literal["add", "remove", "clear"],
+        kind: Literal["word", "extension"],
+        value: app_commands.Range[str, 1, 100] = None,
     ):
         config = self.settings(interaction.guild.id)
         key = "blocked_words" if kind == "word" else "blocked_extensions"
         if action == "clear":
             config[key].clear()
         elif value is None:
-            await self.respond(interaction, "Provide the word, phrase, or extension to change.")
+            await self.respond(
+                interaction, "Provide the word, phrase, or extension to change."
+            )
             return
         else:
             value = unicodedata.normalize("NFKC", value).strip().casefold()
@@ -1557,82 +2401,119 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             elif action == "remove" and value in config[key]:
                 config[key].remove(value)
         self.save_settings(interaction.guild.id)
-        await self.respond(interaction, f"Updated {kind} filter ({len(config[key])} entries).")
+        await self.respond(
+            interaction, f"Updated {kind} filter ({len(config[key])} entries)."
+        )
 
-    @security.command(name="quarantine", description="Remove a member's roles and isolate them for review.")
+    @security.command(
+        name="quarantine",
+        description="Remove a member's roles and isolate them for review.",
+    )
     async def security_quarantine(
-        self, interaction: discord.Interaction, member: discord.Member,
+        self,
+        interaction: discord.Interaction,
+        member: discord.Member,
         reason: app_commands.Range[str, 1, 400] = "Quarantined by the server owner",
     ):
         await interaction.response.defer(ephemeral=True)
         await self.respond(interaction, await self.quarantine_member(member, reason))
 
-    @security.command(name="release", description="Release a quarantined member and restore manageable roles.")
-    async def security_release(self, interaction: discord.Interaction, member: discord.Member):
+    @security.command(
+        name="release",
+        description="Release a quarantined member and restore manageable roles.",
+    )
+    async def security_release(
+        self, interaction: discord.Interaction, member: discord.Member
+    ):
         await interaction.response.defer(ephemeral=True)
         await self.respond(interaction, await self.release_member(member))
 
-    @security.command(name="quarantines", description="List saved quarantine cases, including members who left.")
-    async def security_quarantines(self, interaction: discord.Interaction, page: app_commands.Range[int, 1, 10000] = 1):
+    @security.command(
+        name="quarantines",
+        description="List saved quarantine cases, including members who left.",
+    )
+    async def security_quarantines(
+        self,
+        interaction: discord.Interaction,
+        page: app_commands.Range[int, 1, 10000] = 1,
+    ):
         states = self.store.states(interaction.guild.id, "quarantine")
-        cases = states[(page - 1) * 10:page * 10]
-        description = "\n".join(f"`{key}`: {discord.utils.escape_markdown(value.get('reason', 'No reason'))[:180]}" for key, value in cases)
-        await self.respond(interaction, embed=discord.Embed(title=f"Quarantines: page {page} ({len(states)} cases)", description=description or "No cases on this page."))
+        cases = states[(page - 1) * 10 : page * 10]
+        description = "\n".join(
+            f"`{key}`: {discord.utils.escape_markdown(value.get('reason', 'No reason'))[:180]}"
+            for key, value in cases
+        )
+        await self.respond(
+            interaction,
+            embed=discord.Embed(
+                title=f"Quarantines: page {page} ({len(states)} cases)",
+                description=description or "No cases on this page.",
+            ),
+        )
 
-    @security.command(name="panel", description="Enable verification and send its persistent button panel.")
-    async def security_panel(self, interaction: discord.Interaction, channel: discord.TextChannel):
+    @security.command(
+        name="panel",
+        description="Enable verification and send its persistent button panel.",
+    )
+    async def security_panel(
+        self, interaction: discord.Interaction, channel: discord.TextChannel
+    ):
         await interaction.response.defer(ephemeral=True)
-        config = self.settings(interaction.guild.id)
-        if not config["enabled"] or not self.safe_role(interaction.guild.get_role(config["unverified_role"] or 0)):
-            await self.respond(interaction, "Run /security setup first.")
+        try:
+            warnings = await self.configure_verification(interaction.guild, channel)
+        except ValueError as error:
+            await self.respond(interaction, str(error))
             return
-        if channel.id == config["log_channel"]:
-            await self.respond(interaction, "Choose a channel separate from security logs.")
-            return
-        role = interaction.guild.get_role(config["unverified_role"])
-        old = interaction.guild.get_channel(config["verification_channel"] or 0)
-        if old and old != channel:
-            overwrite = old.overwrites_for(role)
-            for name in GATE_PERMISSIONS:
-                setattr(overwrite, name, False)
-            await old.set_permissions(role, overwrite=overwrite, reason="Security: verification channel moved")
-        overwrite = channel.overwrites_for(role)
-        overwrite.view_channel = True
-        overwrite.send_messages = True
-        overwrite.use_application_commands = True
-        await channel.set_permissions(role, overwrite=overwrite, reason="Security verification")
-        config["verification_channel"] = channel.id
-        config["verification"] = True
-        self.save_settings(interaction.guild.id)
-        for member_id, _ in self.store.states(interaction.guild.id, "pending"):
-            member = await self.resolve_member(interaction.guild, int(member_id))
-            if member and not self.store.get_state(interaction.guild.id, "quarantine", member.id):
-                await self.mark_pending(member)
-        await self._send_verification_panel(channel)
-        await self.respond(interaction, f"Verification enabled in {channel.mention}. New arrivals must verify.")
+        await self.respond(
+            interaction,
+            f"Verification enabled in {channel.mention}. New arrivals must verify."
+            + (" " + " ".join(warnings) if warnings else ""),
+        )
 
-    @security.command(name="verify-member", description="Manually verify a pending member after an owner review.")
-    async def security_verify_member(self, interaction: discord.Interaction, member: discord.Member):
+    @security.command(
+        name="verify-member",
+        description="Manually verify a pending member after an owner review.",
+    )
+    async def security_verify_member(
+        self, interaction: discord.Interaction, member: discord.Member
+    ):
         await interaction.response.defer(ephemeral=True)
         success = await self.release_pending(member)
-        await self.respond(interaction, "Member verified." if success else "Verification failed. Release quarantine first and check role permissions.")
+        await self.respond(
+            interaction,
+            "Member verified."
+            if success
+            else "Verification failed. Release quarantine first and check role permissions.",
+        )
 
-    @security.command(name="raid", description="Manually start or end the raid verification hold.")
+    @security.command(
+        name="raid", description="Manually start or end the raid verification hold."
+    )
     async def security_raid(self, interaction: discord.Interaction, active: bool):
-        config = self.settings(interaction.guild.id)
-        if active:
-            self.store.set_state(interaction.guild.id, "raid", "active", {"until": time.time() + config["raid_cooldown"]})
-        else:
-            self.store.delete_state(interaction.guild.id, "raid", "active")
-            self._recent_joins.pop(interaction.guild.id, None)
-        await self.log(interaction.guild, "Raid hold changed", f"Owner {interaction.user.id}: {'enabled' if active else 'disabled'}.")
-        await self.respond(interaction, "Raid hold enabled." if active else "Raid hold ended. Existing quarantines require owner review.")
+        try:
+            self.set_raid_hold(interaction.guild.id, active)
+        except ValueError as error:
+            await self.respond(interaction, str(error))
+            return
+        await self.log(
+            interaction.guild,
+            "Raid hold changed",
+            f"Owner {interaction.user.id}: {'enabled' if active else 'disabled'}.",
+        )
+        await self.respond(
+            interaction,
+            "Raid hold enabled."
+            if active
+            else "Raid hold ended. Existing quarantines require owner review.",
+        )
 
-    @app_commands.command(name="verify", description="Complete server verification to unlock access.")
+    @app_commands.command(
+        name="verify", description="Complete server verification to unlock access."
+    )
     @app_commands.guild_only()
     async def verify(self, interaction: discord.Interaction):
         await self.begin_verification(interaction)
 
+
 async def setup(bot):
     await bot.add_cog(Security(bot))
-

@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>
+      {{ 'Privacy Policy' if policy == 'privacy' else 'Terms of Service' }} ·
+      SSupport
+    </title>
+    <meta
+      name="description"
+      content="{{ 'How SSupport handles Discord account information, server records, and ticket transcripts.' if policy == 'privacy' else 'The terms for using the SSupport Discord bot and its dashboard.' }}"
+    />
+    <link rel="icon" type="image/png" href="{{ url_for('brand_logo') }}" />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='dashboard.css') }}"
+    />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='legal.css') }}"
+    />
+    <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+  </head>
+  <body class="home-page policy-page">
+    <a class="skip-link" href="#policy-main">Skip to policy</a>
+    <header class="home-header">
+      <div class="home-container home-nav">
+        <a class="brand" href="/" aria-label="SSupport home"
+          ><img
+            class="brand-logo"
+            src="{{ url_for('brand_logo') }}"
+            alt=""
+          />SSupport</a
+        >
+        <nav class="home-links" aria-label="Policy navigation">
+          <a
+            href="/terms"
+            aria-current="{{ 'page' if policy == 'terms' else 'false' }}"
+            >Terms of Service</a
+          >
+          <a
+            href="/privacy"
+            aria-current="{{ 'page' if policy == 'privacy' else 'false' }}"
+            >Privacy Policy</a
+          >
+        </nav>
+        <div class="home-nav-actions">
+          <label class="theme-control"
+            ><span class="sr-only">Color theme</span
+            ><select data-theme-select aria-label="Color theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select></label
+          >
+          <a
+            class="button primary"
+            href="{{ '/servers' if user else '/login' }}"
+            >{{ 'Your servers' if user else 'Log in' }}</a
+          >
+        </div>
+      </div>
+    </header>
+    <main id="policy-main" class="home-container">
+      <div class="policy-hero">
+        <a class="policy-back" href="/">← Back to SSupport</a>
+        <span class="home-kicker">SSUPPORT / SERVICE INFORMATION</span>
+        <h1>
+          {{ 'Privacy Policy' if policy == 'privacy' else 'Terms of Service' }}
+        </h1>
+        <p class="policy-description">
+          {{ 'A clear account of the information this bot uses, why it uses it,
+          and how it is kept.' if policy == 'privacy' else 'The responsibilities
+          and practical limits that apply when you use SSupport.' }}
+        </p>
+        <p class="policy-date">
+          Effective and last updated
+          <time datetime="2026-12-06">December 6, 2026</time>
+        </p>
+      </div>
+      <div class="policy-layout">
+        <aside class="policy-rail" aria-label="On this page">
+          <strong>On this page</strong>
+          {% if policy == 'privacy' %}
+          <a href="#scope">Who this covers</a>
+          <a href="#information">Information we use</a>
+          <a href="#transcripts">Ticket transcripts</a>
+          <a href="#storage">Storage and retention</a>
+          <a href="#access">Access and sharing</a>
+          <a href="#browser">Cookies and browser storage</a>
+          <a href="#requests">Your choices and requests</a>
+          <a href="#changes">Policy changes</a>
+          {% else %}
+          <a href="#scope">Using SSupport</a>
+          <a href="#permissions">Accounts and permissions</a>
+          <a href="#conduct">Acceptable use</a>
+          <a href="#records">Your content and records</a>
+          <a href="#limits">Service limits</a>
+          <a href="#ending">Ending use</a>
+          <a href="#changes">Changes and contact</a>
+          {% endif %}
+        </aside>
+        <article class="policy-content">
+          {% if policy == 'privacy' %}
+          <section id="scope">
+            <h2>Who this policy covers</h2>
+            <p>
+              This policy describes the SSupport bot and the dashboard served by
+              this installation. The operator is the person or team hosting this
+              installation. Server administrators decide which features to
+              enable in their servers; the operator controls the hosting
+              environment and stored bot records.
+            </p>
+            <p>
+              Discord separately handles your Discord account, messages, and
+              platform activity under its
+              <a
+                href="https://discord.com/privacy"
+                rel="noopener noreferrer"
+                target="_blank"
+                >Privacy Policy</a
+              >. This policy describes SSupport's handling of that information,
+              rather than Discord's own storage or practices.
+            </p>
+          </section>
+          <section id="information">
+            <h2>Information SSupport uses</h2>
+            <dl class="policy-data-list">
+              <div>
+                <dt>Discord sign-in</dt>
+                <dd>
+                  Discord user ID, username, display name, avatar, server
+                  memberships, and server permission flags. OAuth access and
+                  refresh tokens are held in server memory so the dashboard can
+                  verify your access. The requested account scopes are
+                  <code>identify</code> and <code>guilds</code>; SSupport does
+                  not ask for your Discord password or email address.
+                </dd>
+              </div>
+              <div>
+                <dt>Server configuration</dt>
+                <dd>
+                  Server, channel, role, and configured user IDs; security
+                  rules, trust and exemption lists; ticket panel settings;
+                  welcome and goodbye templates; and economy and
+                  message-counting settings.
+                </dd>
+              </div>
+              <div>
+                <dt>Security and moderation</dt>
+                <dd>
+                  Member IDs, original role IDs, restriction reasons,
+                  timestamps, verification state, and channel permission
+                  snapshots needed to apply and undo restrictions. Automated
+                  moderation examines message content, mentions, links, and
+                  attachments. Its short-term detection buffers are held in
+                  memory, not saved as a general message archive. Incident
+                  summaries may be sent to the configured Discord security-log
+                  channel.
+                </dd>
+              </div>
+              <div>
+                <dt>Community features</dt>
+                <dd>
+                  Per-server member message totals; virtual economy balances,
+                  reward timestamps, streaks, and transaction records; and
+                  ticket ownership, channel IDs, panel references, timestamps,
+                  and status. Message counting stores totals, not message
+                  bodies.
+                </dd>
+              </div>
+              <div>
+                <dt>Technical operation</dt>
+                <dd>
+                  The hosting environment and application logs may record
+                  request URLs, IP addresses, timestamps, errors, and
+                  operational events. Log access and retention depend on the
+                  operator's hosting configuration.
+                </dd>
+              </div>
+            </dl>
+            <p>
+              This information is used to provide the enabled features, verify
+              dashboard permissions, preserve configuration, troubleshoot
+              failures, and recover restricted member access. This application
+              does not include advertising trackers, data-sale functionality, or
+              a general-purpose analytics service.
+            </p>
+          </section>
+          <section id="transcripts">
+            <h2>Ticket transcripts</h2>
+            <p>
+              When automatic transcripts are enabled for a panel, SSupport
+              exports the ticket's accessible message history before deleting
+              its channel on close. Administrators can also request an export
+              from the dashboard. A transcript can contain message text, author
+              names and Discord IDs, timestamps, edited timestamps, embeds,
+              attachment names and links, and ticket metadata.
+            </p>
+            <p>
+              Exports are bounded snapshots taken during export. Later messages
+              or edits may not appear. The transcript identifies any capture
+              limits or incomplete history. Deleted messages, edit history,
+              reactions, and messages inside separate threads are not
+              reconstructed. Attachment files are not downloaded or backed up;
+              their Discord links may expire or become unavailable. Automatic
+              closure is stopped if a required transcript cannot be completed,
+              so the channel remains available for review.
+            </p>
+            <p>
+              Transcript files are stored privately on the bot host. Dashboard
+              access requires Discord sign-in, Administrator permission in the
+              relevant server, and the bot's presence there. Each panel has a
+              configurable retention period of 1–365 days, with a default of 30
+              days. The retention period is fixed when each export is created.
+              Expired archives are removed during scheduled or archive-access
+              cleanup; administrators can delete an archive earlier. Disabling
+              future transcripts does not erase existing exports.
+            </p>
+            <p>
+              A person who downloads a transcript receives a separate copy.
+              SSupport cannot recall those copies or control how a recipient
+              retains them. Server administrators should tell ticket
+              participants that transcripts are enabled and handle exported
+              conversations appropriately.
+            </p>
+          </section>
+          <section id="storage">
+            <h2>Storage and retention</h2>
+            <p>
+              Persistent configuration and feature records are stored as local
+              JSON files, normally under <code>configs/</code> and
+              <code>data/</code>. Transcript HTML files are normally under
+              <code>data/transcripts/</code>. The operator can configure storage
+              locations and may maintain separate host backups.
+            </p>
+            <p>
+              Dashboard login sessions expire after 12 hours. Account details,
+              OAuth tokens, and the cached server list remain in server memory;
+              signing out removes the local session and attempts to revoke the
+              Discord authorization. Restarting the application clears its
+              in-memory sessions. Expired session records are removed during
+              expiry checks or later session cleanup.
+            </p>
+            <p>
+              Transcript files have the expiry described above. Other persistent
+              configuration, economy, message-counting, ticket, and recovery
+              records do not have a general automatic deletion period in this
+              version. Turning a feature off, leaving a server, removing the
+              bot, or signing out does not automatically delete those records.
+              Restriction recovery records are retained until their relevant
+              release or cleanup succeeds; a departed member's recovery record
+              may remain.
+            </p>
+            <p>
+              Discord messages, security-log posts, exported downloads, hosting
+              logs, and operator backups have separate retention. Deleting a
+              local transcript or bot record does not remove those separate
+              copies.
+            </p>
+          </section>
+          <section id="access">
+            <h2>Who can access information</h2>
+            <p>
+              The bot operator and people with access to the host or its backups
+              can access stored records. Dashboard server data is restricted to
+              authorized server administrators. Discord ticket-channel
+              visibility depends on the server's roles, permissions, and
+              configured ticket staff. Features such as leaderboards and
+              message-count commands can display relevant member totals in
+              Discord.
+            </p>
+            <p>
+              SSupport exchanges the information needed for enabled features
+              with Discord's API. Avatars and server icons may load from
+              Discord's CDN, which receives the browser's network request.
+              Following attachment or other external links contacts their
+              respective hosts. No public transcript-sharing endpoint is
+              provided by this dashboard.
+            </p>
+            <p>
+              Authentication, permission checks, private archive routes, and
+              safe HTML rendering reduce exposure, but no online service or
+              hosting environment can guarantee absolute security. The operator
+              remains responsible for securing this installation and any
+              downloaded copies.
+            </p>
+          </section>
+          <section id="browser">
+            <h2>Cookies and browser storage</h2>
+            <p>
+              The dashboard uses an HTTP-only session cookie named
+              <code>ss_dashboard</code> to connect your browser to a server-side
+              login and protect the OAuth flow. It contains a signed session
+              reference and login state, not your Discord OAuth access or
+              refresh token. HTTPS callback configurations enable the Secure
+              cookie flag.
+            </p>
+            <p>
+              Browser local storage remembers theme and workspace preferences.
+              These are functional preferences, not advertising cookies. You can
+              clear them through your browser settings; clearing the session
+              cookie signs that browser out.
+            </p>
+          </section>
+          <section id="requests">
+            <h2>Your choices and data requests</h2>
+            <p>
+              You can sign out of the dashboard and revoke SSupport in Discord's
+              Authorized Apps settings. Server administrators can disable
+              individual features and delete transcript archives. These controls
+              do not automatically remove all previously stored feature records.
+            </p>
+            <p>
+              For access, correction, deletion, or another privacy request,
+              contact the operator who provided this installation through the
+              server where you use the bot. Ask that server's administrators for
+              the hosting operator's contact details if needed. Include your
+              Discord user ID, relevant server ID, and the type of record
+              involved. Do not send passwords, bot tokens, or OAuth codes.
+            </p>
+            <p>
+              The operator may need to verify your identity and authority before
+              changing records. Other stored data requires an operator-assisted
+              request; this version does not provide a universal self-service
+              account deletion button. Any rights or requirements under
+              applicable law remain unaffected.
+            </p>
+          </section>
+          <section id="changes">
+            <h2>Changes to this policy</h2>
+            <p>
+              The operator should update this page when the installation's data
+              handling changes. The date above identifies the current published
+              version. Review it again when enabling features that retain
+              conversations or when using a differently hosted SSupport
+              installation.
+            </p>
+          </section>
+          {% else %}
+          <section id="scope">
+            <h2>Using SSupport</h2>
+            <p>
+              These terms apply to the SSupport Discord bot and dashboard hosted
+              by this installation's operator. By using them, you agree to these
+              terms and to use the service consistently with Discord's
+              <a
+                href="https://discord.com/terms"
+                rel="noopener noreferrer"
+                target="_blank"
+                >Terms of Service</a
+              >
+              and the rules of the relevant Discord server. If you do not agree,
+              stop using the service.
+            </p>
+            <p>
+              SSupport provides configurable security, moderation, member
+              messages, tickets, a virtual economy, and message-counting tools.
+              Features depend on the settings chosen by server administrators,
+              the bot's permissions, and Discord availability. The
+              <a href="/privacy">Privacy Policy</a> explains the information
+              used to provide them.
+            </p>
+          </section>
+          <section id="permissions">
+            <h2>Accounts and server permissions</h2>
+            <p>
+              Use your own authorized Discord account. Dashboard management
+              requires server ownership or Administrator permission and the
+              bot's presence in that server. Inviting the bot does not grant
+              dashboard access to someone who lacks the required permission.
+            </p>
+            <p>
+              Only configure servers, roles, channels, and records you are
+              authorized to manage. Protect your account and any downloaded
+              records. Server administrators are responsible for choosing
+              appropriate bot permissions and role placement and for reviewing
+              proposed settings before saving or running setup actions.
+            </p>
+            <p>
+              Setup, repair, moderation, and ticket actions can change Discord
+              roles, channel permissions, messages, and membership. Some actions
+              delete content, kick or ban members, or close and delete ticket
+              channels. Review warnings and recovery information; not every
+              action can be undone.
+            </p>
+          </section>
+          <section id="conduct">
+            <h2>Acceptable use</h2>
+            <p>
+              Do not use SSupport to raid, harass, spam, distribute unlawful
+              content, evade permissions, compromise accounts, or access private
+              conversations without authorization. Do not attempt to bypass
+              dashboard authentication, extract credentials, exploit
+              vulnerabilities, or deliberately disrupt the bot or Discord's
+              services.
+            </p>
+            <p>
+              Respect the privacy and rights of other members. Server
+              administrators must provide appropriate notice about moderation,
+              counting, and ticket transcripts and must handle records in
+              accordance with applicable requirements. A dashboard permission is
+              not permission to misuse information.
+            </p>
+          </section>
+          <section id="records">
+            <h2>Your content and records</h2>
+            <p>
+              You retain any rights you have in messages, templates, and other
+              content you provide. You authorize the operator to process that
+              content as needed to run the features you use or administer, as
+              described in the Privacy Policy.
+            </p>
+            <p>
+              Ticket transcripts may preserve conversations after a ticket
+              channel closes. Administrators control whether future automatic
+              transcripts are enabled, their configured retention, and archive
+              deletion. A disabled transcript setting does not remove previous
+              exports or downloaded copies. The export format reports its
+              capture limitations and is not a guaranteed complete or
+              tamper-proof evidentiary record.
+            </p>
+            <p>
+              Economy balances and rewards are server-specific virtual units.
+              This bot provides no cash redemption or real-money value for those
+              units. Changes to settings or stored records can affect virtual
+              balances and feature availability.
+            </p>
+          </section>
+          <section id="limits">
+            <h2>Availability and service limits</h2>
+            <p>
+              SSupport is provided on an as-available basis. The operator does
+              not promise uninterrupted service, complete incident prevention,
+              perfect automated decisions, or recovery of every deleted message,
+              channel, role, or record. Discord rate limits, missing
+              permissions, outages, configuration errors, or lost host data can
+              prevent actions from completing.
+            </p>
+            <p>
+              Keep suitable backups and use human review for important
+              moderation decisions. Where applicable law permits, the operator
+              disclaims warranties about availability, fitness for a particular
+              purpose, and error-free operation, and excludes liability for
+              indirect or consequential losses arising from use of the service.
+              Nothing in these terms excludes a liability or right that cannot
+              lawfully be excluded.
+            </p>
+          </section>
+          <section id="ending">
+            <h2>Ending or restricting use</h2>
+            <p>
+              You can stop using SSupport, sign out, and revoke its Discord
+              authorization. Authorized server administrators can disable
+              features or remove the bot. The operator may restrict access or
+              discontinue the installation for abuse, security, maintenance, or
+              operational reasons.
+            </p>
+            <p>
+              Stopping use or removing the bot does not automatically erase
+              stored configuration, feature records, transcripts, external
+              copies, or backups. Use the controls and operator-assisted request
+              process described in the
+              <a href="/privacy#requests">Privacy Policy</a> for data-related
+              requests.
+            </p>
+          </section>
+          <section id="changes">
+            <h2>Changes and contact</h2>
+            <p>
+              The operator may update these terms as the service changes. The
+              effective date above identifies the published version. If you
+              disagree with updated terms, stop using the service.
+            </p>
+            <p>
+              For questions or a service-related request, contact the person or
+              team who provided this SSupport installation. If you do not know
+              who hosts it, ask the administrators of the server where you use
+              the bot. These terms do not identify a particular company, promise
+              a support response time, or select a governing jurisdiction.
+            </p>
+          </section>
+          {% endif %}
+          <div class="policy-end">
+            <strong>Read the companion policy</strong
+            ><a href="{{ '/terms' if policy == 'privacy' else '/privacy' }}"
+              >{{ 'Terms of Service' if policy == 'privacy' else 'Privacy
+              Policy' }} →</a
+            >
+          </div>
+        </article>
+      </div>
+    </main>
+    <footer class="home-footer">
+      <div class="home-container">
+        <a class="brand" href="/"
+          ><img
+            class="brand-logo"
+            src="{{ url_for('brand_logo') }}"
+            alt=""
+          />SSupport</a
+        >
+        <p>Tools for the people behind the server.</p>
+        <a href="/servers">Your servers →</a>
+      </div>
+    </footer>
+  </body>
+</html>

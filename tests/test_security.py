@@ -2,8 +2,8 @@ import asyncio
 import copy
 import tempfile
 import time
-from datetime import timedelta
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -45,7 +45,9 @@ class StoreTests(unittest.TestCase):
         self.store.set_state(1, "quarantine", 10, {"roles": [42]})
         self.store.set_state(1, "quarantine", 10, {"roles": [42, 43]})
         self.store.set_state(1, "pending", 20, {"joined": 200})
-        self.assertEqual(dict(self.store.states(1, "quarantine")), {"10": {"roles": [42, 43]}})
+        self.assertEqual(
+            dict(self.store.states(1, "quarantine")), {"10": {"roles": [42, 43]}}
+        )
 
 
 class TrustTests(unittest.TestCase):
@@ -116,7 +118,9 @@ class AntiNukeTests(unittest.IsolatedAsyncioTestCase):
         self.cog.punish.assert_not_awaited()
 
     async def test_mixed_destructive_actions_share_one_threshold(self):
-        for index, action in enumerate(("channel_create", "role_delete", "webhook_delete")):
+        for index, action in enumerate(
+            ("channel_create", "role_delete", "webhook_delete")
+        ):
             await self.cog._nuke_audit_entry(self.entry(index + 1, action))
         self.cog.punish.assert_awaited_once()
         self.assertEqual(self.cog._nuke_rollback.await_count, 3)
@@ -170,7 +174,9 @@ class AutoModerationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_spam_is_detected_across_multiple_channels(self):
         for index in range(self.config["spam_messages"]):
-            await self.cog._check_security_message(self.message(index, f"Message {index}", channel_id=20 + index))
+            await self.cog._check_security_message(
+                self.message(index, f"Message {index}", channel_id=20 + index)
+            )
         self.cog._automod_violation.assert_awaited_once()
         self.assertEqual(self.cog._automod_violation.await_args.args[1], "message spam")
 
@@ -178,21 +184,31 @@ class AutoModerationTests(unittest.IsolatedAsyncioTestCase):
         message = self.message(1, "Original message")
         await self.cog._check_security_message(message)
         for index in range(10):
-            await self.cog._check_security_message(self.message(1, f"Edited message {index}"), edited=True)
+            await self.cog._check_security_message(
+                self.message(1, f"Edited message {index}"), edited=True
+            )
         self.cog._automod_violation.assert_not_awaited()
         self.assertEqual(len(self.cog._message_events[(1, 10)]), 1)
 
     async def test_invite_added_by_edit_is_moderated(self):
         await self.cog._check_security_message(self.message(1, "Hello"))
-        await self.cog._check_security_message(self.message(1, "https://discord.gg/test"), edited=True)
+        await self.cog._check_security_message(
+            self.message(1, "https://discord.gg/test"), edited=True
+        )
         self.cog._automod_violation.assert_awaited_once()
-        self.assertEqual(self.cog._automod_violation.await_args.args[1], "Discord invite links")
+        self.assertEqual(
+            self.cog._automod_violation.await_args.args[1], "Discord invite links"
+        )
 
     async def test_unicode_obfuscation_does_not_bypass_word_filter(self):
         self.config["blocked_words"] = ["forbidden"]
-        await self.cog._check_security_message(self.message(1, "ＦＯＲ\u200bＢＩＤＤＥＮ"))
+        await self.cog._check_security_message(
+            self.message(1, "ＦＯＲ\u200bＢＩＤＤＥＮ")
+        )
         self.cog._automod_violation.assert_awaited_once()
-        self.assertEqual(self.cog._automod_violation.await_args.args[1], "blocked words")
+        self.assertEqual(
+            self.cog._automod_violation.await_args.args[1], "blocked words"
+        )
 
     async def test_quarantine_is_enforced_in_exempt_channel(self):
         self.config["exempt_channels"] = [20]
@@ -260,15 +276,21 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_quarantine_snapshot_survives_role_edit_failure(self):
         response = SimpleNamespace(status=403, reason="Forbidden")
-        self.member.edit.side_effect = discord.Forbidden(response, "Missing permissions")
-        result = await self.cog.quarantine_member(self.member, "Channel deletion attack")
+        self.member.edit.side_effect = discord.Forbidden(
+            response, "Missing permissions"
+        )
+        result = await self.cog.quarantine_member(
+            self.member, "Channel deletion attack"
+        )
         self.assertIn("Failed", result)
         snapshot = self.cog.store.get_state(1, "quarantine", 10)
         self.assertEqual(snapshot["roles"], [42])
         self.cog._apply_gate.assert_not_awaited()
 
     async def test_reapplying_quarantine_preserves_original_roles(self):
-        self.cog.store.set_state(1, "quarantine", 10, {"roles": [42], "reason": "Original incident"})
+        self.cog.store.set_state(
+            1, "quarantine", 10, {"roles": [42], "reason": "Original incident"}
+        )
         self.member.roles = [self.default_role, self.quarantine_role]
         result = await self.cog.quarantine_member(self.member, "Quarantine tampering")
         self.assertEqual(result, "Quarantined.")
@@ -327,7 +349,6 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.cog.release_pending.assert_not_awaited()
         self.assertIsNotNone(self.cog.store.get_state(1, "quarantine", 10))
 
-
     async def test_non_ascii_challenge_answer_is_rejected_without_error(self):
         self.cog._challenges[(1, 10)] = {
             "token": "token",
@@ -348,7 +369,9 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.member.roles = [self.default_role, self.original_role]
         lock = self.cog.member_lock(1, 10)
         await lock.acquire()
-        task = asyncio.create_task(self.cog.protect_restricted_member(before, self.member))
+        task = asyncio.create_task(
+            self.cog.protect_restricted_member(before, self.member)
+        )
         try:
             await asyncio.sleep(0)
             self.cog.store.delete_state(1, "quarantine", 10)
@@ -363,7 +386,9 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         before = SimpleNamespace(roles=[self.default_role])
         lock = self.cog.member_lock(1, 10)
         await lock.acquire()
-        task = asyncio.create_task(self.cog.protect_restricted_member(before, self.member))
+        task = asyncio.create_task(
+            self.cog.protect_restricted_member(before, self.member)
+        )
         try:
             await asyncio.sleep(0)
             self.cog.store.delete_state(1, "pending", 10)
@@ -373,13 +398,17 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.member.add_roles.assert_not_awaited()
         self.assertIsNone(self.cog.store.get_state(1, "pending", 10))
 
-    async def test_access_gate_restores_original_permissions_preserving_new_unrelated_change(self):
+    async def test_access_gate_restores_original_permissions_preserving_new_unrelated_change(
+        self,
+    ):
         original = discord.PermissionOverwrite(send_messages=True, attach_files=True)
         active = copy.deepcopy(original)
 
         async def set_permissions(member, overwrite, reason):
             nonlocal active
-            active = copy.deepcopy(overwrite) if overwrite else discord.PermissionOverwrite()
+            active = (
+                copy.deepcopy(overwrite) if overwrite else discord.PermissionOverwrite()
+            )
 
         channel = SimpleNamespace(
             id=20,
@@ -403,19 +432,28 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         applied = discord.PermissionOverwrite(view_channel=False, send_messages=False)
         old_allow, old_deny = original.pair()
         applied_allow, applied_deny = applied.pair()
-        self.cog.store.set_state(1, "gate", 10, {
-            "mode": "quarantine",
-            "channels": {"20": {
-                "allow": old_allow.value,
-                "deny": old_deny.value,
-                "applied_allow": applied_allow.value,
-                "applied_deny": applied_deny.value,
-            }},
-        })
+        self.cog.store.set_state(
+            1,
+            "gate",
+            10,
+            {
+                "mode": "quarantine",
+                "channels": {
+                    "20": {
+                        "allow": old_allow.value,
+                        "deny": old_deny.value,
+                        "applied_allow": applied_allow.value,
+                        "applied_deny": applied_deny.value,
+                    }
+                },
+            },
+        )
         response = SimpleNamespace(status=403, reason="Forbidden")
         channel = SimpleNamespace(
             overwrites_for=Mock(return_value=applied),
-            set_permissions=AsyncMock(side_effect=discord.Forbidden(response, "Missing permissions")),
+            set_permissions=AsyncMock(
+                side_effect=discord.Forbidden(response, "Missing permissions")
+            ),
         )
         self.guild.get_channel = Mock(return_value=channel)
         self.assertFalse(await self.cog._restore_gate(self.member))

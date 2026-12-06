@@ -8,6 +8,7 @@ import discord
 from cogs.join_and_leave import JoinLeave
 from cogs.welcome_settings import WelcomeSettingsStore
 
+
 class JoinLeaveTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -16,18 +17,32 @@ class JoinLeaveTests(unittest.IsolatedAsyncioTestCase):
         self.channel.id = 100
         self.channel.name = "welcome"
         self.channel.permissions_for.return_value = SimpleNamespace(
-            view_channel=True, send_messages=True, embed_links=True,
+            view_channel=True,
+            send_messages=True,
+            embed_links=True,
         )
-        self.channel.send = AsyncMock(return_value=SimpleNamespace(jump_url="https://discord.com/channels/1/100/200"))
+        self.channel.send = AsyncMock(
+            return_value=SimpleNamespace(
+                jump_url="https://discord.com/channels/1/100/200"
+            )
+        )
         self.guild = SimpleNamespace(
-            id=1, name="Workshop", member_count=42, icon=None,
+            id=1,
+            name="Workshop",
+            member_count=42,
+            icon=None,
             get_channel=lambda channel_id: self.channel if channel_id == 100 else None,
             get_role=lambda role_id: self.role if role_id == 300 else None,
         )
         self.member = SimpleNamespace(
-            id=20, name="alex", display_name="Alex", bot=False, guild=self.guild,
+            id=20,
+            name="alex",
+            display_name="Alex",
+            bot=False,
+            guild=self.guild,
             display_avatar=SimpleNamespace(url="https://cdn.example.com/avatar.png"),
-            send=AsyncMock(), add_roles=AsyncMock(),
+            send=AsyncMock(),
+            add_roles=AsyncMock(),
         )
         self.role = MagicMock(spec=discord.Role)
         self.role.id = 300
@@ -36,9 +51,14 @@ class JoinLeaveTests(unittest.IsolatedAsyncioTestCase):
         self.role.permissions = SimpleNamespace(administrator=False)
         self.role.__ge__.return_value = False
         self.guild.me = SimpleNamespace(
-            id=30, name="SSupport", display_name="SSupport", guild=self.guild, bot=True,
+            id=30,
+            name="SSupport",
+            display_name="SSupport",
+            guild=self.guild,
+            bot=True,
             display_avatar=SimpleNamespace(url="https://cdn.example.com/bot.png"),
-            guild_permissions=SimpleNamespace(manage_roles=True), top_role=object(),
+            guild_permissions=SimpleNamespace(manage_roles=True),
+            top_role=object(),
         )
         self.cog = JoinLeave(SimpleNamespace(welcome_store=self.store))
 
@@ -67,7 +87,9 @@ class JoinLeaveTests(unittest.IsolatedAsyncioTestCase):
         settings["welcome"]["content"] = "Changed by dashboard"
         other.save(1, settings, settings["revision"])
         await self.cog.on_member_join(self.member)
-        self.assertEqual(self.channel.send.call_args.kwargs["content"], "Changed by dashboard")
+        self.assertEqual(
+            self.channel.send.call_args.kwargs["content"], "Changed by dashboard"
+        )
 
     async def test_disabled_and_bot_events_do_not_send_or_assign_roles(self):
         await self.cog.on_member_join(self.member)
@@ -126,7 +148,8 @@ class JoinLeaveTests(unittest.IsolatedAsyncioTestCase):
     async def test_slash_toggle_can_disable_messages_after_channel_is_deleted(self):
         self.configure(channel_id="999")
         interaction = SimpleNamespace(
-            guild=self.guild, guild_id=self.guild.id,
+            guild=self.guild,
+            guild_id=self.guild.id,
             response=SimpleNamespace(defer=AsyncMock()),
             followup=SimpleNamespace(send=AsyncMock()),
         )
@@ -150,11 +173,15 @@ class JoinLeaveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Welcome DM unavailable", "\n".join(logs.output))
 
     async def test_command_permissions_are_enforced_at_runtime(self):
-        interaction = SimpleNamespace(guild=self.guild, user=SimpleNamespace(
-            guild_permissions=SimpleNamespace(manage_guild=False),
-        ))
+        interaction = SimpleNamespace(
+            guild=self.guild,
+            user=SimpleNamespace(
+                guild_permissions=SimpleNamespace(manage_guild=False),
+            ),
+        )
         with self.assertRaises(discord.app_commands.CheckFailure):
             await self.cog.interaction_check(interaction)
+
 
 if __name__ == "__main__":
     unittest.main()

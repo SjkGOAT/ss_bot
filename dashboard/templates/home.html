@@ -1,0 +1,451 @@
+﻿<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="SSupport brings server protection, welcome messages, support tickets, and community rewards to your Discord server. Manage it all from one dashboard."
+    />
+    <title>SSupport · A better-run Discord community</title>
+    <link rel="icon" type="image/png" href="{{ url_for('brand_logo') }}" />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='dashboard.css') }}"
+    />
+    <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+  </head>
+  <body class="home-page">
+    <a class="skip-link" href="#home-main">Skip to content</a>
+    <svg
+      class="icon-library"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6l8-3Z" />
+        <path d="m8 12 3 3 5-6" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="3" />
+        <path
+          d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m5 10v-3a6 6 0 0 0-3-5"
+        />
+      </symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24">
+        <path d="M3 4h18l-7 8v7l-4 2v-9L3 4Z" />
+      </symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24">
+        <path
+          d="M4 13V9a2 2 0 0 1 4 0v3-7a2 2 0 0 1 4 0v6-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v8c0 5-3 8-7 8-3 0-5-2-7-5l-3-4a2 2 0 0 1 3-2l2 3"
+        />
+      </symbol>
+      <symbol id="i-ticket" viewBox="0 0 24 24">
+        <path
+          d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"
+        />
+        <path d="M15 5v3m0 3v2m0 3v3" />
+      </symbol>
+      <symbol id="i-coins" viewBox="0 0 24 24">
+        <ellipse cx="10" cy="6" rx="7" ry="3" />
+        <path d="M3 6v5c0 2 3 3 7 3m7-8v4M3 11v5c0 2 3 3 7 3" />
+        <ellipse cx="17" cy="13" rx="4" ry="2" />
+        <path d="M13 13v6c0 1 2 2 4 2s4-1 4-2v-6m-8 3c0 1 2 2 4 2s4-1 4-2" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M5 12h14m-5-5 5 5-5 5" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12 4 4L19 6" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path
+          d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"
+        />
+      </symbol>
+      <symbol id="i-discord" viewBox="0 0 24 24">
+        <path
+          d="M8 5 5 6C3 9 2 13 2 17l5 2 1-2m8-12 3 1c2 3 3 7 3 11l-5 2-1-2M7 16c3 2 7 2 10 0M8 5l1 2m7-2-1 2"
+        />
+        <circle cx="8.5" cy="12" r="1" />
+        <circle cx="15.5" cy="12" r="1" />
+      </symbol>
+    </svg>
+    <header class="home-header">
+      <div class="home-container home-nav">
+        <a class="brand" href="/" aria-label="SSupport home"
+          ><img
+            class="brand-logo"
+            src="{{ url_for('brand_logo') }}"
+            alt="SSupport logo"
+          />SSupport</a
+        >
+        <nav class="home-links" aria-label="Main navigation">
+          <a href="#features">Features</a
+          ><a href="#how-it-works">How it works</a
+          ><a href="#questions">Questions</a>
+        </nav>
+        <div class="home-nav-actions">
+          <label class="theme-control"
+            ><svg class="icon" aria-hidden="true"><use href="#i-sun" /></svg
+            ><select data-theme-select aria-label="Color theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select></label
+          ><a
+            id="home-login"
+            class="button primary"
+            href="{{ '/servers' if authenticated|default(false) else '/login' }}"
+            >{{ 'Open dashboard' if authenticated|default(false) else 'Log in'
+            }}<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
+          ></a>
+        </div>
+      </div>
+    </header>
+    <main id="home-main">
+      {% if auth_error|default(None) %}
+      <div class="home-container">
+        <div class="home-auth-error" role="alert">
+          <strong>We couldn't complete sign-in.</strong
+          ><span>{{ auth_error }}</span><a href="/login">Try again</a>
+        </div>
+      </div>
+      {% endif %}
+      <section class="home-container hero-section">
+        <div class="hero-copy reveal">
+          <span class="home-kicker"
+            ><span></span>THE BOT BEHIND A BETTER COMMUNITY</span
+          >
+          <h1>Your server.<br />In good hands.</h1>
+          <p>
+            Protect what you've built. Welcome the people who make it yours.
+            SSupport brings your Discord community's essentials together in one
+            thoughtful workspace.
+          </p>
+          <div class="hero-actions">
+            <a
+              class="button primary button-large"
+              href="{{ '/servers' if authenticated|default(false) else '/login' }}"
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-discord" /></svg
+              >{{ 'Open your dashboard' if authenticated|default(false) else
+              'Sign in with Discord' }}</a
+            ><a
+              class="hero-secondary"
+              href="https://discord.com/oauth2/authorize?client_id=1485587541129429052"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Invite Bot<svg class="icon" aria-hidden="true">
+                <use href="#i-arrow" /></svg
+            ></a>
+          </div>
+          <span class="hero-footnote"
+            >For server owners and administrators. Your Discord account is your
+            sign-in.</span
+          >
+        </div>
+        <div
+          class="hero-visual reveal"
+          aria-label="SSupport brings protection, member experience, and support together"
+        >
+          <div class="product-frame">
+            <div class="product-frame-top">
+              <span class="product-dots"><i></i><i></i><i></i></span
+              ><span>SSUPPORT / YOUR COMMUNITY</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-shield" />
+              </svg>
+            </div>
+            <div class="product-brand">
+              <img src="{{ url_for('brand_logo') }}" alt="SSupport logo" />
+              <div>
+                <span class="home-kicker">ONE CONNECTED WORKSPACE</span
+                ><strong>Make room for<br />the good stuff.</strong>
+              </div>
+            </div>
+            <div class="product-feature">
+              <span class="product-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-shield" /></svg
+              ></span>
+              <div>
+                <strong>Protect your server</strong
+                ><span>Anti-Nuke, Anti-Raid &amp; auto moderation</span>
+              </div>
+              <svg class="icon product-feature-check" aria-hidden="true">
+                <use href="#i-check" />
+              </svg>
+            </div>
+            <div class="product-feature">
+              <span class="product-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-wave" /></svg
+              ></span>
+              <div>
+                <strong>Welcome your people</strong
+                ><span>Member messages, verification &amp; roles</span>
+              </div>
+              <svg class="icon product-feature-check" aria-hidden="true">
+                <use href="#i-check" />
+              </svg>
+            </div>
+            <div class="product-feature">
+              <span class="product-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-ticket" /></svg
+              ></span>
+              <div>
+                <strong>Keep support personal</strong
+                ><span>Private tickets &amp; your team's workflow</span>
+              </div>
+              <svg class="icon product-feature-check" aria-hidden="true">
+                <use href="#i-check" />
+              </svg>
+            </div>
+            <div class="product-frame-foot">
+              <span>Less switching. More community.</span><span>SS</span>
+            </div>
+          </div>
+          <div class="visual-caption">
+            <span class="caption-line"></span>Thoughtful tools for the people
+            behind the server.
+          </div>
+        </div>
+      </section>
+      <section id="features" class="home-features">
+        <div class="home-container">
+          <div class="home-section-heading reveal">
+            <div>
+              <span class="home-kicker">THE ESSENTIALS, TOGETHER</span>
+              <h2>Built for everything<br />that goes into a community.</h2>
+            </div>
+            <p>
+              From your first welcome to your busiest support channel, keep the
+              day-to-day running smoothly.
+            </p>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card reveal">
+              <span class="feature-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-shield" /></svg></span
+              ><span class="feature-category">PROTECTION</span>
+              <h3>Stay ahead of destructive actions.</h3>
+              <p>
+                Anti-Nuke monitors administrative activity. Choose action
+                thresholds, detection windows, and a quarantine, kick, or ban
+                response.
+              </p>
+              <div class="feature-tags">
+                <span>Audit-log monitoring</span
+                ><span>Trusted users &amp; roles</span>
+              </div>
+            </article>
+            <article class="feature-card reveal">
+              <span class="feature-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-users" /></svg></span
+              ><span class="feature-category"
+                >ANTI-RAID &amp; VERIFICATION</span
+              >
+              <h3>A calmer front door.</h3>
+              <p>
+                Detect join surges, screen young accounts, and use verification
+                challenges. Start a raid hold when your server needs breathing
+                room.
+              </p>
+              <div class="feature-tags">
+                <span>Join protection</span><span>Member verification</span>
+              </div>
+            </article>
+            <article class="feature-card reveal">
+              <span class="feature-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-filter" /></svg></span
+              ><span class="feature-category">AUTO MODERATION</span>
+              <h3>Clear rules. Better conversations.</h3>
+              <p>
+                Set spam and mention limits, filter invites and links, and block
+                words or attachment types. Exempt the channels and roles that
+                need it.
+              </p>
+              <div class="feature-tags">
+                <span>Content filters</span><span>Flexible exemptions</span>
+              </div>
+            </article>
+            <article class="feature-card reveal">
+              <span class="feature-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-wave" /></svg></span
+              ><span class="feature-category">MEMBER EXPERIENCE</span>
+              <h3>Make every welcome feel like yours.</h3>
+              <p>
+                Personalize arrival and goodbye messages with embeds, images,
+                and member placeholders. Assign welcome roles and preview
+                messages before saving.
+              </p>
+              <div class="feature-tags">
+                <span>Live message previews</span><span>Welcome roles</span>
+              </div>
+            </article>
+            <article class="feature-card reveal">
+              <span class="feature-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-ticket" /></svg></span
+              ><span class="feature-category">SUPPORT TICKETS</span>
+              <h3>Give every question a place.</h3>
+              <p>
+                Create support panels with their own staff roles, ticket limits,
+                and channel templates. Give your team private conversations that
+                are easy to manage.
+              </p>
+              <div class="feature-tags">
+                <span>Custom support panels</span
+                ><span>Private ticket channels</span>
+              </div>
+            </article>
+            <article class="feature-card reveal">
+              <span class="feature-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-coins" /></svg></span
+              ><span class="feature-category">COMMUNITY ECONOMY</span>
+              <h3>Keep your community engaged.</h3>
+              <p>
+                Tune daily and work rewards, streak bonuses, cooldowns, and
+                transaction limits. Members can manage balances, transfer coins,
+                and see the leaderboard.
+              </p>
+              <div class="feature-tags">
+                <span>Adjustable rewards</span><span>Server leaderboards</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section id="how-it-works" class="home-container home-how-section">
+        <div class="home-how-intro reveal">
+          <span class="home-kicker">A STRAIGHTFORWARD START</span>
+          <h2>Your settings.<br />Your way.</h2>
+          <p>
+            Use your Discord account to open a dashboard built around the
+            servers you manage.
+          </p>
+          <a class="text-button home-text-link" href="/login"
+            >Get started with Discord<svg class="icon" aria-hidden="true">
+              <use href="#i-arrow" /></svg
+          ></a>
+        </div>
+        <ol class="home-steps">
+          <li class="reveal">
+            <span>01</span>
+            <div>
+              <h3>Sign in with Discord.</h3>
+              <p>
+                Authorize your account to see the servers you own or where you
+                have Administrator permission.
+              </p>
+            </div>
+          </li>
+          <li class="reveal">
+            <span>02</span>
+            <div>
+              <h3>Choose your server.</h3>
+              <p>
+                Select a server where SSupport is installed. Your settings load
+                directly from the connected bot.
+              </p>
+            </div>
+          </li>
+          <li class="reveal">
+            <span>03</span>
+            <div>
+              <h3>Make it feel like home.</h3>
+              <p>
+                Adjust your protections, messages, support panels, and rewards.
+                Save your changes when you're ready to apply them.
+              </p>
+            </div>
+          </li>
+        </ol>
+      </section>
+      <section id="questions" class="home-faq-section">
+        <div class="home-container home-faq-layout">
+          <div class="reveal">
+            <span class="home-kicker">A FEW USEFUL DETAILS</span>
+            <h2>Before you<br />get started.</h2>
+          </div>
+          <div class="home-faq-list">
+            <details class="reveal">
+              <summary>Which servers can I manage?</summary>
+              <p>
+                Your dashboard shows servers where SSupport is installed and
+                your Discord account is the owner or has Administrator
+                permission. Server access is checked on the backend, including
+                when you save settings.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>Will changes apply right away?</summary>
+              <p>
+                Saved settings are applied to the connected bot. Some actions,
+                such as protection setup or publishing a ticket panel, also
+                update Discord and can take a little longer.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>Can I use a light or dark theme?</summary>
+              <p>
+                Yes. Choose light, dark, or your system preference from the
+                theme menu. Your choice is remembered on this browser.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>Does SSupport need Discord permissions?</summary>
+              <p>
+                Yes. Each feature relies on the bot having the relevant server
+                permissions and role position. The protection dashboard
+                highlights missing permissions so you can address them.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+      <section class="home-container home-final-cta reveal">
+        <div>
+          <span class="home-kicker">LESS BUSYWORK. MORE COMMUNITY.</span>
+          <h2>Take care of your server.<br />We'll help with the details.</h2>
+        </div>
+        <a
+          class="button primary button-large"
+          href="{{ '/servers' if authenticated|default(false) else '/login' }}"
+          >{{ 'Open dashboard' if authenticated|default(false) else 'Sign in
+          with Discord' }}<svg class="icon" aria-hidden="true">
+            <use href="#i-arrow" /></svg
+        ></a>
+      </section>
+    </main>
+    <footer class="home-footer">
+      <div class="home-container">
+        <a class="brand" href="/" aria-label="SSupport home"
+          ><img
+            class="brand-logo"
+            src="{{ url_for('brand_logo') }}"
+            alt="SSupport logo"
+          />SSupport</a
+        >
+        <p>For the people behind the server.</p>
+        <a href="/servers"
+          >Dashboard<svg class="icon" aria-hidden="true">
+            <use href="#i-arrow" /></svg
+        ></a>
+        <nav class="policy-links" aria-label="Legal">
+          <a href="/terms">Terms of Service</a
+          ><a href="/privacy">Privacy Policy</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
