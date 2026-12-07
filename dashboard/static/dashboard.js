@@ -79,9 +79,9 @@
     const pages = {
       overview: {
         title: "Overview",
-        eyebrow: "YOUR COMMUNITY AT A GLANCE",
+        eyebrow: "SERVER MANAGEMENT",
         description:
-          "A clear view of your server. A direct path to every setting.",
+          "Review your configuration and manage the tools your community uses.",
         icon: "grid",
         group: "WORKSPACE",
       },
@@ -137,8 +137,7 @@
       welcome: {
         title: "Welcome & goodbye",
         eyebrow: "MEMBER EXPERIENCE",
-        description:
-          "A warm arrival, a thoughtful goodbye. Make both feel like your community.",
+        description: "Customize member messages, automatic roles, and embeds.",
         icon: "wave",
         group: "COMMUNITY",
         module: "welcome",
@@ -636,7 +635,12 @@
     };
     const webhooks = window.SSupportWebhooks({
       api,
-      context: () => ({ guildId: state.guildId, page: state.page, online: state.bot.online, busy: busy() }),
+      context: () => ({
+        guildId: state.guildId,
+        page: state.page,
+        online: state.bot.online,
+        busy: busy(),
+      }),
       escape,
       notice: showNotice,
       performAction,
@@ -712,7 +716,11 @@
         }));
         if (!response.ok) {
           if (response.status === 401) showLogin();
-          if (response.status === 403 && path !== "/api/logout" && !path.includes("/webhooks"))
+          if (
+            response.status === 403 &&
+            path !== "/api/logout" &&
+            !path.includes("/webhooks")
+          )
             window.location.assign("/servers");
           const error = new Error(
             payload.error || "The request could not be completed.",
@@ -970,17 +978,19 @@
     function inputField(module, spec, value) {
       const id = `input-${module}-${spec.path.replaceAll(".", "-")}`;
       const hintId = `${id}-hint`;
-      const attributes = `id="${id}" data-module="${module}" data-path="${spec.path}" aria-describedby="${hintId}"`;
-      const label = `<label for="${id}">${escape(spec.label)}</label>`;
-      const help = `<p class="field-help" id="${hintId}">${escape(spec.help || "")}</p>`;
+      const attributes = `id="${id}" data-module="${module}" data-path="${spec.path}" ${spec.help ? `aria-describedby="${hintId}"` : ""}`;
+      const label = `<label id="${id}-label" for="${id}">${escape(spec.label)}</label>`;
+      const help = spec.help
+        ? `<p class="field-help" id="${hintId}">${escape(spec.help)}</p>`
+        : "";
       const wrapper = `id="field-${module}-${spec.path.replaceAll(".", "-")}"`;
       if (spec.type === "toggle")
-        return `<div class="field toggle-field" ${wrapper}><div class="toggle-copy">${label}${help}</div><label class="switch"><span class="sr-only">${escape(spec.label)}</span><input ${attributes} type="checkbox" role="switch"${value ? " checked" : ""}/><span class="switch-track"></span></label></div>`;
+        return `<div class="field toggle-field" ${wrapper}><div class="toggle-copy">${label}${help}</div><span class="switch"><input ${attributes} type="checkbox" role="switch"${value ? " checked" : ""}/><span class="switch-track"></span></span></div>`;
       let input;
       if (["roles", "channels"].includes(spec.type)) {
         const selected = Array.isArray(value) ? value.map(String) : [];
         const choices = optionsFor(spec.type, selected, spec.assignable);
-        input = `<details class="multi-select"><summary id="${id}" aria-describedby="${hintId}"><span data-selection-label>${selected.length ? `${selected.length} selected` : `Choose ${spec.type}\u2026`}</span></summary><div class="multi-options"><input type="search" data-filter-options placeholder="Filter ${spec.type}\u2026" aria-label="Filter ${escape(spec.label)}"/><div class="multi-list">${choices.map((choice) => `<label class="multi-option"><input type="checkbox" data-module="${module}" data-path="${spec.path}" data-option="${escape(choice.id)}"${selected.includes(choice.id) ? " checked" : ""}${choice.disabled && !selected.includes(choice.id) ? " disabled data-unassignable" : ""}/><span>${escape(choice.label)}${choice.disabled ? " (not assignable)" : ""}</span></label>`).join("") || '<p class="multi-none">No options available in this server.</p>'}</div></div></details>`;
+        input = `<details class="multi-select"><summary id="${id}" aria-labelledby="${id}-label ${id}-value"${spec.help ? ` aria-describedby="${hintId}"` : ""}><span id="${id}-value" data-selection-label>${selected.length ? `${selected.length} selected` : `Choose ${spec.type}\u2026`}</span></summary><div class="multi-options"><input type="search" data-filter-options placeholder="Filter ${spec.type}\u2026" aria-label="Filter ${escape(spec.label)}"/><div class="multi-list">${choices.map((choice) => `<label class="multi-option"><input type="checkbox" data-module="${module}" data-path="${spec.path}" data-option="${escape(choice.id)}"${selected.includes(choice.id) ? " checked" : ""}${choice.disabled && !selected.includes(choice.id) ? " disabled data-unassignable" : ""}/><span>${escape(choice.label)}${choice.disabled ? " (not assignable)" : ""}</span></label>`).join("") || '<p class="multi-none">No options available in this server.</p>'}</div></div></details>`;
       } else if (
         ["select", "role", "channel", "category"].includes(spec.type)
       ) {
@@ -1008,7 +1018,7 @@
           input = `<div class="color-input"><input type="color" value="${escape(hex)}" data-color-for="${id}" data-color-format="${spec.type === "number" ? "integer" : "hex"}" aria-label="Choose ${escape(spec.label.toLowerCase())}"/>${input}</div>`;
         }
       }
-      return `<div class="field${spec.type === "number" ? " numeric" : ""}" ${wrapper}>${label}${input}${help}</div>`;
+      return `<div class="field setting-field${spec.type === "number" ? " numeric" : ""}" ${wrapper}><div class="field-copy">${label}${help}</div><div class="field-control">${input}</div></div>`;
     }
     function panel(module, section) {
       return `<section class="panel"><div class="panel-header"><div><h2>${escape(section.title)}</h2>${section.description ? `<p>${escape(section.description)}</p>` : ""}</div></div><div class="panel-body">${section.fields.map((spec) => inputField(module, spec, get(draft(module), spec.path))).join("")}${section.extra || ""}</div>${section.footer ? `<div class="panel-footer">${section.footer}</div>` : ""}</section>`;
@@ -1092,32 +1102,51 @@
           "Private conversations with your support team",
           tickets && tickets.length > 0,
         ],
+        ["webhooks", "Custom messages and embeds for your channels", true],
         [
           "economy",
           "Rewards and a healthy server economy",
           general?.economy.enabled,
         ],
       ];
+      const ready = Boolean(state.modules.security?.status.setup_ready);
+      const groups = [
+        ["Community", "Member experience and support", modules.slice(4)],
+        ["Security", "Protection and access control", modules.slice(0, 4)],
+      ];
       const steps = [
         [
           "Set up protection",
-          "Prepare quarantine and logging. Verification is optional.",
-          Boolean(state.modules.security?.status.setup_ready),
+          "Quarantine, logging, and permission checks",
+          ready,
+          "setup",
         ],
         [
           "Welcome your members",
-          "Pick a channel and write your first welcome.",
+          "Messages and automatic member roles",
           Boolean(welcome?.welcome.enabled),
+          "welcome",
         ],
         [
-          "Open a support channel",
-          "Give your members a direct line to your team.",
+          "Create a ticket panel",
+          "A private channel for member support",
           Boolean(tickets?.length),
+          "tickets",
         ],
       ];
       const dirty = Object.keys(state.modules).filter(isDirty);
-      return `${dirty.length ? `<div class="master-banner">${icon("info")}<span>You have unsaved ${dirty.map((module) => escape(moduleLabels[module])).join(", ")} settings. Your drafts stay here as you navigate.</span></div>` : ""}<section class="overview-welcome"><div><h2>A good day for ${escape(guild.name)}.</h2><p>Your server's settings and safeguards, all within reach.</p></div>${icon("shield")}</section><div class="stats-grid">${stats.map(([label, value, detail, symbol]) => `<div class="stat"><div class="stat-label">${label}${icon(symbol)}</div><strong class="stat-value">${value}</strong><div class="stat-detail">${detail}</div></div>`).join("")}</div><div class="overview-grid"><div><div class="section-heading"><h2>Your server modules</h2><span>Configure every detail</span></div><div class="panel">${modules.map(([key, description, enabled]) => `<button class="module-row" data-page="${key}"><span class="module-icon">${icon(pages[key].icon)}</span><span class="module-copy"><strong>${pages[key].title}</strong><small>${description}</small></span>${badge(enabled === undefined || enabled === null ? "Unavailable" : enabled ? "Enabled" : "Not enabled", enabled ? "good" : "off")}${icon("arrow")}</button>`).join("")}</div></div><aside class="overview-side"><div class="setup-card"><h2>A well-run server starts here.</h2><p>A few thoughtful settings make a big difference to your community.</p>${steps.map(([title, description, done], index) => `<div class="setup-item"><span class="step-number${done ? " done" : ""}">${done ? icon("check") : index + 1}</span><div><strong>${title}</strong><small>${description}</small></div></div>`).join("")}<button class="button secondary" data-page="setup">Review protection${icon("arrow")}</button></div><div class="resource-note">${icon("info")}<span>Settings are loaded directly from your bot. Changes take effect when you save. Your server's Discord permissions still apply.</span></div></aside></div>`;
+      return `${dirty.length ? `<div class="master-banner">${icon("info")}<span>Unsaved ${dirty.map((module) => escape(moduleLabels[module])).join(", ")} settings. Your drafts stay here as you navigate.</span></div>` : ""}
+        <section class="overview-welcome">
+          <span class="overview-server-mark">${icon("shield")}</span>
+          <div class="overview-server-copy"><span class="overview-caption">SERVER WORKSPACE</span><h2>${escape(guild.name)}</h2><p>${ready ? "Protection resources are configured. Review individual modules below." : "Finish security setup to prepare quarantine, logging, and permissions."}</p></div>
+          <button class="button ${ready ? "secondary" : "primary"}" data-page="setup">${ready ? "Review security" : "Set up security"}${icon("arrow")}</button>
+        </section>
+        <div class="stats-grid">${stats.map(([label, value, detail, symbol]) => `<div class="stat"><div class="stat-label">${label}${icon(symbol)}</div><strong class="stat-value">${value}</strong><div class="stat-detail">${detail}</div></div>`).join("")}</div>
+        <div class="section-heading"><h2>Server modules</h2><span>Open a module to configure its settings</span></div>
+        <div class="overview-grid">${groups.map(([title, description, entries]) => `<section class="panel module-group"><div class="panel-header"><div><h2>${title}</h2><p>${description}</p></div><span class="module-count">${entries.length} modules</span></div>${entries.map(([key, detail, enabled]) => `<button class="module-row" data-page="${key}"><span class="module-icon">${icon(pages[key].icon)}</span><span class="module-copy"><strong>${pages[key].title}</strong><small>${detail}</small></span>${badge(enabled === undefined || enabled === null ? "Unavailable" : key === "webhooks" ? "Available" : enabled ? "Enabled" : "Disabled", enabled ? "good" : "off")}${icon("arrow")}</button>`).join("")}</section>`).join("")}</div>
+        <section class="setup-card"><div class="section-heading"><h2>Configuration checklist</h2><span>${steps.filter((step) => step[2]).length} of ${steps.length} complete</span></div><div class="setup-checklist">${steps.map(([title, description, done, page], index) => `<button class="setup-item" data-page="${page}"><span class="step-number${done ? " done" : ""}">${done ? icon("check") : index + 1}</span><span><strong>${title}</strong><small>${description}</small></span>${icon("arrow")}</button>`).join("")}</div></section>`;
     }
+
     function renderSecurityChecks() {
       const status = state.modules.security.status;
       const groups = [
@@ -1347,13 +1376,12 @@
         ],
       }[state.page];
       const problems = state.modules.security.status.problems || [];
-      return `${state.page !== "setup" ? `<div class="master-banner${settings.enabled ? " good" : ""}">${icon("shield")}<span>${settings.enabled ? "Server protection is enabled. Your saved module settings are active." : "The server protection master switch is off. Module settings will take effect once protection is enabled."}</span><button class="text-button" data-page="setup">${settings.enabled ? "Manage" : "Enable protection"}</button></div>` : ""}${problems.length ? `<div class="master-banner">${icon("info")}<span>${escape(problems.join(" "))}</span></div>` : ""}<div class="section-layout"><div class="form-stack">${state.page === "setup" ? securityActionPanel() : ""}${securitySections[state.page].map((section) => panel("security", section)).join("")}${state.page !== "setup" ? securityActionPanel() : ""}${state.page === "setup" ? renderProtectionModules() + renderSecurityChecks() + renderRecovery() : ""}</div><aside class="section-aside">${note(aside[0], aside[1], pages[state.page].icon)}${note(aside[2], aside[3])}</aside></div>`;
+      return `${state.page !== "setup" ? `<div class="master-banner${settings.enabled ? " good" : ""}">${icon("shield")}<span>${settings.enabled ? "Server protection is enabled. Your saved module settings are active." : "The server protection master switch is off. Module settings will take effect once protection is enabled."}</span><button class="text-button" data-page="setup">${settings.enabled ? "Manage" : "Enable protection"}</button></div>` : ""}${problems.length ? `<div class="master-banner">${icon("info")}<span>${escape(problems.join(" "))}</span></div>` : ""}<div class="section-layout"><div class="form-stack">${state.page === "setup" ? securityActionPanel() + renderSecurityChecks() : ""}${securitySections[state.page].map((section) => panel("security", section)).join("")}${state.page !== "setup" ? securityActionPanel() : ""}${state.page === "setup" ? renderProtectionModules() + renderRecovery() : ""}</div><aside class="section-aside">${note(aside[0], aside[1], pages[state.page].icon)}${note(aside[2], aside[3])}</aside></div>`;
     }
     function renderGeneral() {
       return `<div class="section-layout"><div class="form-stack">${generalSections[state.page].map((section) => panel("general", section)).join("")}</div><aside class="section-aside">${state.page === "economy" ? note("A sustainable economy", "Rewards apply to future claims. Starting balances apply to new accounts. Changing settings does not rewrite balances or transaction history.", "coins") + note("Choose useful limits", "Work reward limits must fit within the transaction limit. Cooldowns use seconds so you can tune short events and longer reward cycles precisely.") : note("Your bot, your defaults", "Command prefixes are specific to this server. The activity is shared across the whole bot and updates all connected servers.", "settings") + note("Counting without the noise", "Ignore command channels, spam channels, or bot-focused roles. New counting settings affect future messages; existing counts are preserved.")}</aside></div>`;
     }
-    function welcomeSections() {
-      const event = state.event;
+    function welcomeSections(event = state.event) {
       const prefix = `${event}.`;
       const sections = [
         {
@@ -1709,6 +1737,8 @@
       const page = pages[state.page];
       $("page-title").textContent = page.title;
       $("breadcrumb-page").textContent = page.title;
+      $("breadcrumb-server").textContent =
+        state.metadata?.guild.name || "Dashboard";
       $("page-eyebrow").textContent = page.eyebrow;
       $("page-description").textContent = page.description;
       document.title = `${page.title} \u00b7 SSupport`;
@@ -1729,6 +1759,23 @@
                     ? renderSecurity()
                     : renderGeneral();
       $("page-content").innerHTML = html;
+      const aside = $("page-content").querySelector(".section-aside");
+      const sections = Array.from(
+        $("page-content").querySelectorAll(".form-stack > .panel"),
+      );
+      if (aside && sections.length > 1) {
+        const links = sections
+          .map((section, index) => {
+            if (!section.id) section.id = `section-${state.page}-${index}`;
+            const title = section.querySelector("h2")?.textContent;
+            return title ? `<a href="#${section.id}">${escape(title)}</a>` : "";
+          })
+          .join("");
+        aside.insertAdjacentHTML(
+          "afterbegin",
+          `<nav class="section-nav" aria-label="On this page"><h2>On this page</h2>${links}</nav>`,
+        );
+      }
       $("page-content").classList.remove("page-enter");
       void $("page-content").offsetWidth;
       $("page-content").classList.add("page-enter");
@@ -2172,9 +2219,23 @@
       }
     }
     function closeNavigation() {
+      const wasOpen = $("sidebar").classList.contains("open");
       $("sidebar").classList.remove("open");
+      $("sidebar").inert = window.matchMedia("(max-width: 820px)").matches;
       $("sidebar-backdrop").hidden = true;
       $("mobile-menu").setAttribute("aria-expanded", "false");
+      document.querySelector(".main-shell").inert = false;
+      document.body.classList.remove("navigation-open");
+      if (wasOpen) $("mobile-menu").focus({ preventScroll: true });
+    }
+    function openNavigation() {
+      $("sidebar").inert = false;
+      $("sidebar").classList.add("open");
+      $("sidebar-backdrop").hidden = false;
+      $("mobile-menu").setAttribute("aria-expanded", "true");
+      document.querySelector(".main-shell").inert = true;
+      document.body.classList.add("navigation-open");
+      $("sidebar").querySelector("a, button, select")?.focus();
     }
     function insertPlaceholder(token) {
       const current = $(state.focusedField);
@@ -2215,6 +2276,17 @@
                 path: spec.path,
                 module: pages[page].module,
               });
+      for (const event of ["welcome", "leave"])
+        for (const group of welcomeSections(event))
+          for (const spec of group.fields)
+            result.push({
+              page: "welcome",
+              event,
+              label: `${event === "welcome" ? "Welcome" : "Goodbye"}: ${spec.label}`,
+              description: spec.help || group.title,
+              path: spec.path,
+              module: "welcome",
+            });
       return result;
     }
     const searchEntries = searchIndex();
@@ -2238,7 +2310,7 @@
         results
           .map(
             (entry) =>
-              `<button class="search-result" data-search-page="${entry.page}"${entry.path ? ` data-search-path="${entry.path}" data-search-module="${entry.module}"` : ""}>${escape(entry.label)}<small>${escape(entry.description)}</small></button>`,
+              `<button class="search-result" data-search-page="${entry.page}"${entry.event ? ` data-search-event="${entry.event}"` : ""}${entry.path ? ` data-search-path="${entry.path}" data-search-module="${entry.module}"` : ""}>${escape(entry.label)}<small>${escape(entry.description)}</small></button>`,
           )
           .join("") ||
         '<p class="search-no-results">No matching settings. Try \u201craid\u201d, \u201croles\u201d, or \u201creward\u201d.</p>';
@@ -2312,6 +2384,8 @@
       else if (search) {
         const path = search.dataset.searchPath;
         const module = search.dataset.searchModule;
+        if (search.dataset.searchEvent)
+          state.event = search.dataset.searchEvent;
         navigate(search.dataset.searchPage);
         if (path) {
           const target = $(`field-${module}-${path.replaceAll(".", "-")}`);
@@ -2433,9 +2507,12 @@
     $("settings-search").addEventListener("input", searchSettings);
     $("settings-search").addEventListener("focus", searchSettings);
     $("settings-search").addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown") {
+      if (event.key === "ArrowDown" || event.key === "Enter") {
+        const first = $("search-results").querySelector("button");
+        if ($("search-results").hidden || !first) return;
         event.preventDefault();
-        $("search-results").querySelector("button")?.focus();
+        if (event.key === "Enter") first.click();
+        else first.focus();
       }
     });
     $("search-results").addEventListener("keydown", (event) => {
@@ -2452,14 +2529,33 @@
       }
     });
     $("mobile-menu").addEventListener("click", () => {
-      const open = !$("sidebar").classList.contains("open");
-      $("sidebar").classList.toggle("open", open);
-      $("sidebar-backdrop").hidden = !open;
-      $("mobile-menu").setAttribute("aria-expanded", String(open));
+      if ($("sidebar").classList.contains("open")) closeNavigation();
+      else openNavigation();
     });
     $("sidebar-backdrop").addEventListener("click", closeNavigation);
+    window
+      .matchMedia("(max-width: 820px)")
+      .addEventListener("change", closeNavigation);
+    closeNavigation();
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Tab" && $("sidebar").classList.contains("open")) {
+        const controls = Array.from(
+          $("sidebar").querySelectorAll(
+            "a[href], button:not(:disabled), select:not(:disabled)",
+          ),
+        ).filter((control) => control.getClientRects().length);
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
       if (event.key === "Escape") {
+        if (!$("search-results").hidden) $("settings-search").focus();
         closeNavigation();
         $("search-results").hidden = true;
       }

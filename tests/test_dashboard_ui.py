@@ -485,6 +485,122 @@ class DashboardBrowserTests(unittest.TestCase):
             self.assertFalse(overflow, page)
         self.assertEqual(self.errors, [])
 
+    def test_mobile_navigation_keeps_keyboard_focus_and_restores_it_on_close(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.locator("#sidebar[inert]").wait_for(state="attached")
+        menu = self.page.locator("#mobile-menu")
+        first_link = self.page.locator("#sidebar .sidebar-brand")
+        last_button = self.page.locator("#logout")
+
+        menu.click()
+        self.assertEqual(menu.get_attribute("aria-expanded"), "true")
+        self.assertTrue(
+            first_link.evaluate("element => element === document.activeElement")
+        )
+        self.assertTrue(
+            self.page.locator(".main-shell").evaluate("element => element.inert")
+        )
+        self.assertEqual(
+            self.page.evaluate("getComputedStyle(document.body).overflow"), "hidden"
+        )
+
+        self.page.keyboard.press("Shift+Tab")
+        self.assertTrue(
+            last_button.evaluate("element => element === document.activeElement")
+        )
+        self.page.keyboard.press("Tab")
+        self.assertTrue(
+            first_link.evaluate("element => element === document.activeElement")
+        )
+        self.page.keyboard.press("Escape")
+        self.assertEqual(menu.get_attribute("aria-expanded"), "false")
+        self.assertTrue(menu.evaluate("element => element === document.activeElement"))
+        self.assertFalse(
+            self.page.locator(".main-shell").evaluate("element => element.inert")
+        )
+        self.assertTrue(
+            self.page.locator("#sidebar").evaluate("element => element.inert")
+        )
+        self.assertNotEqual(
+            self.page.evaluate("getComputedStyle(document.body).overflow"), "hidden"
+        )
+
+        menu.click()
+        self.page.locator("#sidebar-backdrop").click(position={"x": 380, "y": 400})
+        self.assertTrue(menu.evaluate("element => element === document.activeElement"))
+        self.assertEqual(menu.get_attribute("aria-expanded"), "false")
+
+        menu.click()
+        self.go("antinuke")
+        self.assertEqual(menu.get_attribute("aria-expanded"), "false")
+        self.assertTrue(
+            self.page.locator("#main").evaluate(
+                "element => element === document.activeElement"
+            )
+        )
+        self.assertEqual(self.errors, [])
+
+    def test_settings_search_supports_keyboard_selection_and_escape(self):
+        search = self.page.locator("#settings-search")
+        results = self.page.locator("#search-results")
+        self.page.keyboard.press("/")
+        self.assertTrue(
+            search.evaluate("element => element === document.activeElement")
+        )
+
+        search.fill("nuke_limit")
+        results.wait_for(state="visible")
+        self.page.keyboard.press("ArrowDown")
+        self.assertTrue(
+            results.locator("button").first.evaluate(
+                "element => element === document.activeElement"
+            )
+        )
+        self.page.keyboard.press("Escape")
+        self.assertTrue(
+            search.evaluate("element => element === document.activeElement")
+        )
+        self.assertTrue(results.is_hidden())
+
+        search.fill("nuke_window")
+        self.page.keyboard.press("Enter")
+        nuke_window = self.page.locator(
+            '[data-module="security"][data-path="nuke_window"]'
+        )
+        nuke_window.wait_for(state="visible")
+        self.assertEqual(self.page.locator("#page-title").inner_text(), "Anti-Nuke")
+        self.assertTrue(
+            nuke_window.evaluate("element => element === document.activeElement")
+        )
+        self.assertTrue(results.is_hidden())
+
+        search.fill("raid_window")
+        self.page.keyboard.press("ArrowDown")
+        self.page.keyboard.press("Enter")
+        raid_window = self.page.locator(
+            '[data-module="security"][data-path="raid_window"]'
+        )
+        raid_window.wait_for(state="visible")
+        self.assertEqual(self.page.locator("#page-title").inner_text(), "Anti-Raid")
+        self.assertTrue(
+            raid_window.evaluate("element => element === document.activeElement")
+        )
+        self.assertTrue(results.is_hidden())
+        search.fill("leave.embed.footer")
+        self.page.keyboard.press("Enter")
+        goodbye_footer = self.page.locator(
+            '[data-module="welcome"][data-path="leave.embed.footer"]'
+        )
+        goodbye_footer.wait_for(state="visible")
+        self.assertEqual(
+            self.page.locator("#tab-leave").get_attribute("aria-selected"), "true"
+        )
+        self.assertTrue(
+            goodbye_footer.evaluate("element => element === document.activeElement")
+        )
+        self.assertTrue(results.is_hidden())
+        self.assertEqual(self.errors, [])
+
     def test_login_and_new_ticket_can_be_saved(self):
         self.go("tickets")
         self.page.locator('[data-action="add-ticket"]').first.click()

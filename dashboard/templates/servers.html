@@ -14,6 +14,10 @@
       rel="stylesheet"
       href="{{ url_for('static', filename='dashboard.css') }}"
     />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='public.css') }}"
+    />
     <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
     <script src="{{ url_for('static', filename='servers.js') }}" defer></script>
   </head>
@@ -62,7 +66,7 @@
             src="{{ url_for('brand_logo') }}"
             alt="SSupport logo"
           />SSupport</a
-        ><span class="servers-header-label">YOUR WORKSPACE</span>
+        ><span class="servers-header-label">Workspace</span>
         <div class="servers-account">
           <label class="theme-control"
             ><svg class="icon" aria-hidden="true"><use href="#i-sun" /></svg
@@ -97,9 +101,9 @@
     <main id="servers-main" class="home-container servers-main">
       <div class="servers-heading">
         <div>
-          <span class="home-kicker">YOUR COMMUNITIES, TOGETHER</span>
-          <h1>Choose your server.</h1>
-          <p>Open a workspace, or bring SSupport to somewhere new.</p>
+          <span class="home-kicker">WORKSPACE / SERVERS</span>
+          <h1>Your communities.</h1>
+          <p>Choose a server to manage, or add SSupport to a new community.</p>
         </div>
         <button id="servers-refresh" class="button secondary">
           <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg
@@ -142,7 +146,11 @@
       <div id="servers-loading" class="loading-state" role="status">
         <span class="spinner"></span>Loading your Discord servers…
       </div>
-      <p id="servers-result-count" class="sr-only" role="status"></p>
+      <p
+        id="servers-result-count"
+        class="servers-result-count"
+        role="status"
+      ></p>
       <div id="servers-grid" class="servers-grid"></div>
       <section id="servers-empty" class="empty-state" hidden>
         <svg class="empty-icon icon" aria-hidden="true">
@@ -159,10 +167,10 @@
       <div class="servers-explanation">
         <span class="server-help-number">i</span>
         <p>
-          <strong>A workspace for each community.</strong> You can manage
-          servers where you own the server or have Administrator permission and
-          SSupport is installed. Invitations open Discord in a new tab. Return
-          here and refresh after adding the bot.
+          <strong>Managing a server</strong> You can manage servers where you
+          own the server or have Administrator permission and SSupport is
+          installed. Invitations open Discord in a new tab. Return here and
+          refresh after adding the bot.
         </p>
       </div>
     </main>
@@ -175,7 +183,7 @@
             alt="SSupport logo"
           />SSupport</a
         >
-        <p>For the people behind the server.</p>
+        <p>Your community, in good hands.</p>
         <nav class="policy-links" aria-label="Legal">
           <a href="/terms">Terms of Service</a
           ><a href="/privacy">Privacy Policy</a>

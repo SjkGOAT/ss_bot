@@ -165,20 +165,22 @@
             class="brand-logo"
             src="{{ url_for('brand_logo') }}"
             alt="SSupport logo"
-          />SSupport<span class="brand-tag">CONSOLE</span></a
+          /><span class="brand-wordmark"
+            >SSupport<small>Server management</small></span
+          ></a
         >
         <div class="server-picker">
           <div id="guild-avatar" class="avatar" aria-hidden="true">&mdash;</div>
           <div class="server-picker-text">
-            <label for="guild-select">YOUR SERVER</label
+            <label for="guild-select">CURRENT SERVER</label
             ><select id="guild-select" aria-label="Select server">
               <option value="">Loading servers…</option>
             </select>
           </div>
         </div>
         <a class="switch-servers" id="switch-servers" href="/servers"
-          ><svg class="icon" aria-hidden="true"><use href="#i-grid" /></svg
-          >Switch servers<svg class="icon" aria-hidden="true">
+          ><svg class="icon" aria-hidden="true"><use href="#i-grid" /></svg>All
+          servers<svg class="icon" aria-hidden="true">
             <use href="#i-arrow" /></svg
         ></a>
         <nav id="navigation" class="navigation"></nav>
@@ -221,11 +223,13 @@
               aria-expanded="false"
               aria-controls="sidebar"
             >
-              <svg class="icon"><use href="#i-menu" /></svg></button
-            ><span class="breadcrumb"
-              >Workspace<span>/</span
-              ><strong id="breadcrumb-page">Overview</strong></span
-            >
+              <svg class="icon"><use href="#i-menu" /></svg>
+            </button>
+            <nav class="breadcrumb" aria-label="Breadcrumb">
+              <span id="breadcrumb-server">Dashboard</span
+              ><span class="breadcrumb-divider" aria-hidden="true">/</span
+              ><strong id="breadcrumb-page">Overview</strong>
+            </nav>
           </div>
           <div class="topbar-actions">
             <div class="search-wrap">
@@ -233,7 +237,7 @@
               ><input
                 id="settings-search"
                 type="search"
-                placeholder="Find a setting…"
+                placeholder="Search settings…"
                 aria-label="Find a setting"
                 aria-controls="search-results"
                 autocomplete="off"
@@ -253,12 +257,10 @@
         <main id="main" class="main-content" tabindex="-1">
           <div class="page-heading">
             <div>
-              <div class="eyebrow" id="page-eyebrow">
-                YOUR COMMUNITY AT A GLANCE
-              </div>
+              <div class="eyebrow" id="page-eyebrow">SERVER MANAGEMENT</div>
               <h1 id="page-title">Overview</h1>
               <p id="page-description">
-                Everything your server needs, in one place.
+                Review your configuration and manage your server modules.
               </p>
             </div>
             <div class="page-actions">
