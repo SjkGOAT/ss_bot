@@ -180,6 +180,75 @@ class DashboardBrowserTests(unittest.TestCase):
                 "csrf_token": "csrf",
                 "bot": bot,
             }
+        elif path.endswith("/security/setup") and method == "POST":
+            self.actions.append((path, copy.deepcopy(body)))
+            self.values["security"]["settings"].update(
+                enabled=True, quarantine_role="22", log_channel="11"
+            )
+            self.values["security"]["revision"] = "security-setup"
+            self.values["security"]["status"].update(
+                setup_ready=True,
+                verification_ready=False,
+                role_checks=[
+                    {
+                        "setting": "quarantine_role",
+                        "label": "Quarantine role",
+                        "name": "Quarantine",
+                        "ready": True,
+                        "required": True,
+                    },
+                    {
+                        "setting": "unverified_role",
+                        "label": "Unverified role",
+                        "name": None,
+                        "ready": False,
+                        "required": False,
+                    },
+                    {
+                        "setting": "verified_role",
+                        "label": "Verified role",
+                        "name": None,
+                        "ready": False,
+                        "required": False,
+                    },
+                ],
+                channel_checks=[
+                    {
+                        "setting": "log_channel",
+                        "label": "Log channel",
+                        "name": "security-log",
+                        "ready": True,
+                        "required": True,
+                    },
+                    {
+                        "setting": "verification_channel",
+                        "label": "Verification channel",
+                        "name": None,
+                        "ready": False,
+                        "required": False,
+                    },
+                ],
+            )
+            response = {
+                **self.values["security"],
+                "message": "Base protection set up.",
+                "warnings": [],
+            }
+        elif path.endswith("/security/panel") and method == "POST":
+            self.actions.append((path, copy.deepcopy(body)))
+            self.values["security"]["settings"].update(
+                verification=True,
+                verification_channel=body.get("channel_id") or "12",
+                unverified_role="22",
+                verified_role="1234567890123456789",
+            )
+            self.values["security"]["revision"] = "security-verification"
+            self.values["security"]["status"].update(verification_ready=True)
+            response = {
+                **self.values["security"],
+                "message": "Verification enabled.",
+                "warnings": [],
+            }
         elif path.endswith("/security/members"):
             kind = parse_qs(urlsplit(request.url).query).get("kind", ["quarantine"])[0]
             response = {
@@ -265,6 +334,18 @@ class DashboardBrowserTests(unittest.TestCase):
                             "server": "Server name",
                         },
                     }
+                    if (
+                        self.values["security"]["settings"]["verification_channel"]
+                        == "12"
+                    ):
+                        response["channels"].append(
+                            {
+                                "id": "12",
+                                "name": "verification",
+                                "category": "Community",
+                                "can_send": True,
+                            }
+                        )
             elif method == "PUT":
                 self.writes.append((module, copy.deepcopy(body)))
                 if self.conflict:
@@ -571,6 +652,150 @@ class DashboardBrowserTests(unittest.TestCase):
         self.page.locator('[data-action="delete-transcript"]').click()
         self.page.locator("[data-transcript-download]").wait_for(state="detached")
         self.assertEqual(len(self.actions), 2)
+        self.assertEqual(self.errors, [])
+
+    def test_fresh_base_setup_is_one_click_and_does_not_require_verification(self):
+        self.go("setup")
+        self.assertEqual(
+            self.page.locator(
+                '[data-module="security"][data-path="unverified_role"]'
+            ).count(),
+            0,
+        )
+        self.assertEqual(
+            self.page.locator(
+                '[data-module="security"][data-path="verified_role"]'
+            ).count(),
+            0,
+        )
+        self.assertEqual(
+            self.page.locator(
+                '[data-module="security"][data-path="verification_channel"]'
+            ).count(),
+            0,
+        )
+        setup = self.page.locator('[data-action="setup-security"]')
+        self.assertTrue(setup.is_enabled())
+        setup.click()
+        self.page.locator("#base-protection-setup .badge").get_by_text(
+            "Base ready"
+        ).wait_for()
+        self.assertTrue(self.actions[0][0].endswith("/security/setup"))
+        self.assertEqual(self.actions[0][1], {})
+        self.assertEqual(self.writes, [])
+        settings = self.values["security"]["settings"]
+        self.assertFalse(settings["verification"])
+        self.assertIsNone(settings["unverified_role"])
+        self.assertIsNone(settings["verified_role"])
+        self.assertIsNone(settings["verification_channel"])
+        checks = self.page.locator("#base-protection-readiness")
+        self.assertNotIn("Unverified role", checks.inner_text())
+        self.assertNotIn("Verified role", checks.inner_text())
+        self.assertNotIn("Verification channel", checks.inner_text())
+        self.assertIn("Ready", checks.inner_text())
+        self.go("overview")
+        self.assertEqual(
+            self.page.locator(".setup-item").first.locator(".step-number.done").count(),
+            1,
+        )
+        self.assertEqual(self.errors, [])
+
+    def test_base_setup_keeps_other_security_and_welcome_drafts(self):
+        self.go("antinuke")
+        self.page.locator('[data-module="security"][data-path="nuke_limit"]').fill("8")
+        self.go("welcome")
+        content = self.page.locator(
+            '[data-module="welcome"][data-path="welcome.content"]'
+        )
+        content.fill("A draft welcome that should survive setup.")
+        self.go("setup")
+        self.assertTrue(
+            self.page.locator('[data-action="setup-security"]').is_enabled()
+        )
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator('[data-action="setup-security"]').click()
+        self.page.locator("#base-protection-setup .badge").get_by_text(
+            "Base ready"
+        ).wait_for()
+        self.go("antinuke")
+        self.assertEqual(
+            self.page.locator(
+                '[data-module="security"][data-path="nuke_limit"]'
+            ).input_value(),
+            "8",
+        )
+        self.assertTrue(self.page.locator("#save-bar").is_visible())
+        self.go("welcome")
+        self.assertEqual(
+            content.input_value(), "A draft welcome that should survive setup."
+        )
+        self.assertTrue(self.page.locator("#save-bar").is_visible())
+        self.assertEqual(self.writes, [])
+        self.assertEqual(self.errors, [])
+
+    def test_verification_setup_creates_channel_when_selection_is_blank(self):
+        self.go("setup")
+        self.page.locator('[data-action="setup-security"]').click()
+        self.page.locator("#base-protection-setup .badge").get_by_text(
+            "Base ready"
+        ).wait_for()
+        self.go("verification")
+        channel = self.page.locator(
+            '[data-module="security"][data-path="verification_channel"]'
+        )
+        self.assertEqual(channel.input_value(), "")
+        self.assertEqual(
+            channel.locator('option[value=""]').inner_text(),
+            "Create a verification channel automatically",
+        )
+        setup = self.page.get_by_role("button", name="Set up verification", exact=True)
+        self.assertTrue(setup.is_enabled())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        setup.click()
+        self.page.locator("#verification-readiness .badge").get_by_text(
+            "Ready"
+        ).wait_for()
+        settings = self.values["security"]["settings"]
+        self.assertTrue(settings["verification"])
+        self.assertEqual(settings["verification_channel"], "12")
+        self.assertIsNotNone(settings["unverified_role"])
+        self.assertIsNotNone(settings["verified_role"])
+        self.assertEqual(channel.input_value(), "12")
+        self.assertEqual(
+            channel.locator("option:checked").inner_text(), "#verification"
+        )
+        self.assertTrue(self.actions[1][0].endswith("/security/panel"))
+        self.assertEqual(self.actions[1][1], {})
+        self.assertEqual(self.writes, [])
+        self.assertEqual(self.errors, [])
+
+    def test_verification_is_independent_opt_in_without_manual_role_selection(self):
+        self.go("setup")
+        self.page.locator('[data-action="setup-security"]').click()
+        self.page.locator("#base-protection-setup .badge").get_by_text(
+            "Base ready"
+        ).wait_for()
+        self.go("verification")
+        self.assertIn(
+            "Not enabled", self.page.locator("#verification-readiness").inner_text()
+        )
+        self.assertNotIn(
+            "Needs repair", self.page.locator("#verification-readiness").inner_text()
+        )
+        self.page.locator(
+            '[data-module="security"][data-path="verification_channel"]'
+        ).select_option("10")
+        post = self.page.locator('[data-action="post-verification"]')
+        self.assertTrue(post.is_enabled())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        post.click()
+        self.page.locator("#verification-readiness .badge").get_by_text(
+            "Ready"
+        ).wait_for()
+        self.assertTrue(self.values["security"]["settings"]["verification"])
+        self.assertTrue(self.actions[1][0].endswith("/security/panel"))
+        self.assertEqual(self.actions[1][1], {"channel_id": "10"})
+        self.assertEqual(self.writes, [])
         self.assertEqual(self.errors, [])
 
 

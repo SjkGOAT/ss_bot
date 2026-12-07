@@ -1,3 +1,6 @@
+import logging
+import os
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -6,6 +9,55 @@ from discord.ext import commands
 class Help(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self.emojis = {
+            "EMPTY_MAILBOX": "📭",
+            "HELP_BOOK": "📖",
+            "SHIELD": "🛡️",
+            "TOOLBOX": "🧰",
+            "HOME": "🏠",
+            "CLIPBOARD": "📋",
+            "CATEGORIES": "🗂️",
+            "FOLDER": "📁",
+            "COMMAND": "🔹",
+            "TIP": "💡",
+            "LOCK": "🔒",
+        }
+        self.emoji_ids = {}
+        for name in self.emojis:
+            value = os.getenv(f"EMOJI_{name}_ID", "").strip()
+            if not value:
+                continue
+            if (
+                len(value) > 20
+                or not value.isascii()
+                or not value.isdecimal()
+                or not 0 < int(value) < 2**64
+            ):
+                logging.getLogger(__name__).warning(
+                    "EMOJI_%s_ID must be a Discord emoji ID; using the default.", name
+                )
+                continue
+            self.emoji_ids[name] = int(value)
+            self.emojis[name] = str(
+                discord.PartialEmoji(name=name.lower(), id=int(value))
+            )
+
+    async def cog_load(self):
+        if not self.emoji_ids:
+            return
+        try:
+            application_emojis = {
+                item.id: item for item in await self.bot.fetch_application_emojis()
+            }
+        except (discord.HTTPException, discord.MissingApplicationID):
+            application_emojis = {}
+            logging.getLogger(__name__).warning(
+                "Could not load application emoji details; configured IDs will still be used."
+            )
+        for name, emoji_id in self.emoji_ids.items():
+            resolved = application_emojis.get(emoji_id) or self.bot.get_emoji(emoji_id)
+            if resolved is not None:
+                self.emojis[name] = str(resolved)
 
     @commands.hybrid_command(
         name="help", description="Display a list of available commands."
@@ -43,26 +95,39 @@ class Help(commands.Cog):
                     cogs.setdefault(name, []).append(command)
 
         if not cogs:
-            await ctx.send("📭 No commands available.", ephemeral=True)
+            await ctx.send(
+                f"{self.emojis['EMPTY_MAILBOX']} No commands available.",
+                ephemeral=True,
+            )
             return
 
-        icons = {"help": "📖", "moderation": "🛡️", "utility": "🧰"}
+        icons = {
+            "help": self.emojis["HELP_BOOK"],
+            "moderation": self.emojis["SHIELD"],
+            "utility": self.emojis["TOOLBOX"],
+        }
         total = sum(len(category) for category in cogs.values())
         home = discord.Embed(
-            title="🏠 Help Center",
+            title=f"{self.emojis['HOME']} Help Center",
             description=(
-                f"📋 **{total} commands** · 🗂️ **{len(cogs)} categories**\n\n"
+                f"{self.emojis['CLIPBOARD']} **{total} commands** · "
+                f"{self.emojis['CATEGORIES']} **{len(cogs)} categories**\n\n"
                 "Choose a category below to explore commands and their usage."
             ),
             color=discord.Color.blurple(),
         )
         sections = [
-            ("Home", home, "🏠", "All categories, command counts, and usage tips.")
+            (
+                "Home",
+                home,
+                self.emojis["HOME"],
+                "All categories, command counts, and usage tips.",
+            )
         ]
         for index, (name, category) in enumerate(sorted(cogs.items())):
             category.sort(key=lambda command: command.qualified_name)
             cog = self.bot.get_cog(name)
-            emoji = icons.get(name.casefold(), "📁")
+            category_emoji = icons.get(name.casefold(), self.emojis["FOLDER"])
             count = f"{len(category)} command{'s' if len(category) != 1 else ''}"
             description = (cog.description if cog else "") or f"{count} available."
             if index < 6:
@@ -70,13 +135,16 @@ class Help(commands.Cog):
                     f"`/{command.qualified_name}`" for command in category[:3]
                 )
                 home.add_field(
-                    name=f"{emoji} {name}"[:256],
+                    name=f"{category_emoji} {name}"[:256],
                     value=f"**{count}**\n{preview}",
                     inline=True,
                 )
             embed = discord.Embed(
-                title=f"{emoji} {name} Commands"[:256],
-                description=f"{description[:256]}\n\n📋 {count}\n`<required>` · `[optional]`",
+                title=f"{category_emoji} {name} Commands"[:256],
+                description=(
+                    f"{description[:256]}\n\n{self.emojis['CLIPBOARD']} {count}"
+                    "\n`<required>` · `[optional]`"
+                ),
                 color=discord.Color.blurple(),
             )
             for command in category:
@@ -99,20 +167,20 @@ class Help(commands.Cog):
                     ]
                 )
                 embed.add_field(
-                    name=f"🔹 /{command.qualified_name}",
+                    name=f"{self.emojis['COMMAND']} /{command.qualified_name}",
                     value=value[:1024],
                     inline=False,
                 )
-            sections.append((name, embed, emoji, count))
+            sections.append((name, embed, category_emoji, count))
 
         if len(cogs) > 6:
             home.add_field(
-                name="🗂️ More categories",
+                name=f"{self.emojis['CATEGORIES']} More categories",
                 value=f"Explore {len(cogs) - 6} more categories using the dropdown.",
                 inline=False,
             )
         home.add_field(
-            name="💡 Quick guide",
+            name=f"{self.emojis['TIP']} Quick guide",
             value="Run commands using `/command`.\n`<argument>` is required · `[argument]` is optional.\nUse the dropdown to browse categories.",
             inline=False,
         )
@@ -122,6 +190,8 @@ class Help(commands.Cog):
                     name=self.bot.user.display_name,
                     icon_url=self.bot.user.display_avatar.url,
                 )
+
+        emojis = self.emojis
 
         class HelpView(discord.ui.View):
             def __init__(self):
@@ -133,7 +203,8 @@ class Help(commands.Cog):
                 if interaction.user.id == ctx.author.id:
                     return True
                 await interaction.response.send_message(
-                    "🔒 Run `/help` to open your own menu.", ephemeral=True
+                    f"{emojis['LOCK']} Run `/help` to open your own menu.",
+                    ephemeral=True,
                 )
                 return False
 
@@ -167,13 +238,16 @@ class Help(commands.Cog):
                     embed=sections[self.index][1], view=self
                 )
 
-            @discord.ui.select(placeholder="🗂️ Choose a command category...")
+            @discord.ui.select(placeholder="Choose a command category...")
             async def category(self, interaction, select):
                 self.index = int(select.values[0])
                 await self.show(interaction)
 
             @discord.ui.button(
-                label="Home", emoji="🏠", style=discord.ButtonStyle.primary, row=1
+                label="Home",
+                emoji=emojis["HOME"],
+                style=discord.ButtonStyle.primary,
+                row=1,
             )
             async def home(self, interaction, button):
                 self.index = 0

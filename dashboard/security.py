@@ -10,7 +10,13 @@ import discord
 from flask import jsonify, request
 from werkzeug.exceptions import NotFound, ServiceUnavailable
 
-from cogs.security import DANGEROUS_PERMISSIONS, DEFAULTS, LIMITS, REQUIRED_PERMISSIONS
+from cogs.security import (
+    DANGEROUS_PERMISSIONS,
+    DEFAULTS,
+    LIMITS,
+    REQUIRED_PERMISSIONS,
+    protection_role_fields,
+)
 from cogs.welcome_settings import SettingsConflict
 
 CHANNEL_FIELDS = ("log_channel", "verification_channel")
@@ -97,41 +103,54 @@ def validate_security_settings(payload):
 
 def validate_guild_settings(cog, guild, candidate, current):
     for key in CHANNEL_FIELDS:
-        if candidate[key] is not None and (
-            candidate["enabled"] or candidate[key] != current[key]
-        ):
+        active = (
+            candidate["enabled"] if key == "log_channel" else candidate["verification"]
+        )
+        changed = candidate[key] != current[key]
+        if candidate[key] is not None and (active or changed):
             channel = guild.get_channel(candidate[key])
-            cog.validate_message_channel(guild, channel)
+            if active:
+                cog.validate_message_channel(guild, channel)
+            elif not isinstance(channel, discord.TextChannel):
+                raise ValueError("Choose an existing text channel in this server.")
     if (
-        candidate["log_channel"] is not None
+        candidate["verification"]
+        and candidate["log_channel"] is not None
         and candidate["log_channel"] == candidate["verification_channel"]
     ):
         raise ValueError("Choose separate logging and verification channels.")
     for key in ROLE_FIELDS:
+        active = (
+            candidate["enabled"]
+            if key == "quarantine_role"
+            else candidate["verification"]
+        )
         if (
             candidate[key] is not None
-            and (candidate["enabled"] or candidate[key] != current[key])
+            and (active or candidate[key] != current[key])
             and not cog.safe_role(guild.get_role(candidate[key]))
         ):
             raise ValueError(
                 f"Choose a safe {key.replace('_', ' ')} below the bot's role, without management permissions."
             )
     roles = [candidate[key] for key in ROLE_FIELDS if candidate[key] is not None]
-    if len(roles) != len(set(roles)):
+    if candidate["verification"] and len(roles) != len(set(roles)):
         raise ValueError(
             "Quarantine, unverified, and verified roles must be different roles."
         )
     if candidate["enabled"]:
         cog.validate_setup_permissions(guild)
-        if len(roles) != len(ROLE_FIELDS):
+        if candidate["quarantine_role"] is None:
             raise ValueError(
-                "Set up security first, or select all three protection roles."
+                "Run core security setup first, or select a valid quarantine role."
             )
-    if (
-        candidate["verification"]
-        and candidate["enabled"]
-        and candidate["verification_channel"] is None
+    if candidate["verification"] and any(
+        candidate[key] is None for key in protection_role_fields(candidate)
     ):
+        raise ValueError(
+            "Set up verification first, or select valid quarantine, unverified, and verified roles."
+        )
+    if candidate["verification"] and candidate["verification_channel"] is None:
         raise ValueError("Choose a verification channel before enabling verification.")
     if candidate["quarantine_role"] != current["quarantine_role"] and cog.store.states(
         guild.id, "quarantine"
@@ -139,10 +158,16 @@ def validate_guild_settings(cog, guild, candidate, current):
         raise ValueError(
             "Release existing quarantines before changing the quarantine role."
         )
-    if candidate["unverified_role"] != current["unverified_role"] and cog.store.states(
-        guild.id, "pending"
+    if candidate["unverified_role"] != current["unverified_role"] and (
+        cog.store.states(guild.id, "pending")
+        or any(
+            state.get("pending")
+            for _, state in cog.store.states(guild.id, "quarantine")
+        )
     ):
-        raise ValueError("Verify pending members before changing the unverified role.")
+        raise ValueError(
+            "Release or verify pending members before changing the unverified role."
+        )
     for key in ("trusted_roles", "exempt_roles"):
         for role_id in candidate[key]:
             if not candidate["enabled"] and role_id in current[key]:
@@ -171,6 +196,7 @@ def security_status(cog, guild):
     for key in ROLE_FIELDS:
         role = guild.get_role(config[key] or 0)
         ready = cog.safe_role(role)
+        required = key == "quarantine_role" or config["verification"]
         role_checks.append(
             {
                 "setting": key,
@@ -178,9 +204,10 @@ def security_status(cog, guild):
                 "id": str(config[key]) if config[key] is not None else None,
                 "name": getattr(role, "name", None),
                 "ready": ready,
+                "required": required,
             }
         )
-        if not ready:
+        if required and not ready:
             problems.append(f"Set up or repair the {key.replace('_', ' ')}.")
     permission_checks = []
     for name in REQUIRED_PERMISSIONS:
@@ -231,10 +258,24 @@ def security_status(cog, guild):
         else None
     )
     intents_ready = True
+    verification_intent_ready = True
     if intents is not None:
-        for name in ("members", "message_content", "moderation"):
+        core_intents = tuple(
+            name
+            for name, enabled in (
+                ("members", config["antiraid"]),
+                ("message_content", config["automod"]),
+                ("moderation", config["antinuke"]),
+            )
+            if enabled
+        )
+        verification_intent_ready = bool(getattr(intents, "members", False))
+        for name in set(core_intents) | (
+            {"members"} if config["verification"] else set()
+        ):
             if not getattr(intents, name, False):
-                intents_ready = False
+                if name in core_intents:
+                    intents_ready = False
                 problems.append(
                     f"Enable the {name.replace('_', ' ')} bot intent in the bot configuration and Discord Developer Portal."
                 )
@@ -242,20 +283,21 @@ def security_status(cog, guild):
     pending = len(cog.store.states(guild.id, "pending"))
     retry = set(cog.store.get_state(guild.id, "config", "pending_refresh") or [])
     retry.update(cog.store.get_state(guild.id, "config", "quarantine_refresh") or [])
-    roles_ready = all(item["ready"] for item in role_checks)
+    roles_ready = role_checks[0]["ready"]
     setup_ready = (
         roles_ready
         and all(item["granted"] for item in permission_checks)
         and not dangerous_everyone
         and intents_ready
     )
-    setup_ready = setup_ready and all(
-        item["ready"] for item in channel_checks if item["required"]
-    )
+    setup_ready = setup_ready and channel_checks[0]["ready"]
     separate_channels = config["verification_channel"] != config["log_channel"]
-    if config["verification_channel"] is not None and not separate_channels:
+    if (
+        config["verification"]
+        and config["verification_channel"] is not None
+        and not separate_channels
+    ):
         problems.append("Choose separate logging and verification channels.")
-        setup_ready = False
     return {
         "raid_active": bool(until > time.time()),
         "raid_until": until if until > time.time() else None,
@@ -266,7 +308,15 @@ def security_status(cog, guild):
         "permission_checks": permission_checks,
         "channel_checks": channel_checks,
         "setup_ready": setup_ready,
-        "verification_ready": setup_ready
+        "verification_ready": all(item["ready"] for item in role_checks)
+        and len({config[key] for key in ROLE_FIELDS}) == len(ROLE_FIELDS)
+        and all(
+            item["granted"]
+            for item in permission_checks
+            if item["permission"] in ("manage_roles", "manage_channels")
+        )
+        and not dangerous_everyone
+        and verification_intent_ready
         and channel_checks[1]["ready"]
         and separate_channels,
         "retry_count": len(retry),
@@ -472,7 +522,7 @@ def register_security_routes(app, *, on_bot, guild_for, require_auth, json_body)
                 validate_guild_settings(cog, guild, candidate, current)
                 restrictions_changed = any(
                     candidate[key] != current[key]
-                    for key in (*ROLE_FIELDS, "verification_channel")
+                    for key in (*ROLE_FIELDS, "verification_channel", "verification")
                 )
                 if candidate["enabled"] and (
                     restrictions_changed or not current["enabled"]
@@ -536,13 +586,13 @@ def register_security_routes(app, *, on_bot, guild_for, require_auth, json_body)
                 channel = selected_channel(
                     guild, data.get("channel_id"), "Verification channel"
                 )
-                if channel is None:
-                    raise ValueError("Choose a verification channel.")
                 warnings = await cog.configure_verification(guild, channel)
                 return snapshot(
                     cog,
                     guild,
-                    f"Verification enabled and panel posted in #{channel.name}.",
+                    f"Verification enabled and panel posted in #{channel.name}."
+                    if channel
+                    else "Verification enabled and its panel posted in the configured verification channel.",
                     warnings,
                 )
 

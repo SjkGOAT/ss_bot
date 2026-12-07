@@ -735,6 +735,93 @@ kbd {
   gap: 24px;
   align-items: start;
 }
+.webhook-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 24px;
+  align-items: start;
+}
+.webhook-layout > *, .webhook-grid > * {
+  min-width: 0;
+}
+.webhook-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.webhook-details {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.webhook-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.webhook-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+  font-size: 12px;
+}
+.webhook-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.webhook-field-editor {
+  padding: 0 12px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.webhook-preview-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.webhook-preview-field {
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+  margin-top: 8px;
+}
+.webhook-preview-field.inline {
+  flex-basis: calc(33.33% - 10px);
+}
+.webhook-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.webhook-inline-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: cover;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+#webhook-json {
+  min-height: 160px;
+  font-family: Consolas, monospace;
+}
+#webhook-send-result {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  .webhook-layout { grid-template-columns: minmax(0, 1fr); }
+  .webhook-layout > .preview-aside { position: static; }
+}
+@media (max-width: 560px) {
+  .webhook-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 .form-stack {
   min-width: 0;
   display: flex;
@@ -3681,4 +3768,19 @@ a.button:hover > .icon:last-child {
 
 .setup-actions > p {
   flex-basis: 100%;
+}
+
+.setup-start .panel-header {
+  background: var(--accent-soft);
+}
+.setup-draft-note {
+  margin: 0 0 19px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.8;
+}
+.check-indicator.optional {
+  color: var(--faint);
 }

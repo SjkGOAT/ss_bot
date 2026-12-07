@@ -208,8 +208,6 @@ class SecurityRouteTests(unittest.TestCase):
             ("quarantine_role", "404"),
             ("trusted_roles", ["1"]),
             ("exempt_channels", ["404"]),
-            ("unverified_role", "2"),
-            ("verification_channel", "10"),
         ):
             with self.subTest(key=key):
                 payload = self.valid_protection()
@@ -229,6 +227,155 @@ class SecurityRouteTests(unittest.TestCase):
         payload["settings"]["verification"] = False
         self.assertEqual(self.save(payload).status_code, 200)
         self.assertEqual(self.cog.refresh_pending_members.await_count, 2)
+
+    def test_core_settings_need_no_verification_resources_or_optional_readiness(self):
+        payload = self.valid_protection()
+        payload["settings"].update(
+            unverified_role=None, verified_role=None, verification_channel=None
+        )
+        response = self.save(payload)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json["status"]["setup_ready"])
+        self.assertFalse(response.json["status"]["verification_ready"])
+        optional = [
+            item
+            for item in response.json["status"]["role_checks"]
+            if item["setting"] != "quarantine_role"
+        ]
+        self.assertTrue(all(not item["required"] for item in optional))
+        self.assertFalse(
+            any(
+                "unverified" in problem
+                or "verified role" in problem
+                or "verification channel" in problem
+                for problem in response.json["status"]["problems"]
+            )
+        )
+
+    def test_disabled_stale_verification_config_never_blocks_core_save_or_safe_disable(
+        self,
+    ):
+        self.cog.settings(1).update(
+            enabled=True,
+            quarantine_role=2,
+            log_channel=10,
+            verification=False,
+            unverified_role=998,
+            verified_role=999,
+            verification_channel=999,
+        )
+        payload = self.snapshot()
+        payload["settings"]["nuke_limit"] = 5
+        response = self.save(payload)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json["status"]["setup_ready"])
+        payload = response.json
+        payload["settings"]["enabled"] = False
+        self.assertEqual(self.save(payload).status_code, 200)
+
+    def test_enabling_verification_checks_its_roles_and_separate_channel(self):
+        for values in (
+            {"unverified_role": None},
+            {"verified_role": None},
+            {"unverified_role": "2"},
+            {"verification_channel": "10"},
+        ):
+            with self.subTest(values=values):
+                payload = self.valid_protection()
+                payload["settings"].update(
+                    {"verification": True, "verification_channel": "11", **values}
+                )
+                self.assertEqual(self.save(payload).status_code, 400)
+
+    def test_slash_and_dashboard_default_setup_share_the_same_service_arguments(self):
+        response = self.client.post(
+            "/api/guilds/1/security/setup", json={}, headers=self.headers
+        )
+        self.assertEqual(response.status_code, 200)
+        interaction = SimpleNamespace(
+            guild=self.guild,
+            user=SimpleNamespace(id=90),
+            response=SimpleNamespace(defer=AsyncMock()),
+        )
+        self.cog.log = AsyncMock()
+        self.cog.respond = AsyncMock()
+        asyncio.run(Security.security_setup.callback(self.cog, interaction))
+        self.assertEqual(self.cog.setup_protection.await_count, 2)
+        self.assertTrue(
+            all(
+                call.args == (self.guild, None, None) and not call.kwargs
+                for call in self.cog.setup_protection.call_args_list
+            )
+        )
+
+    def test_enabling_verification_applies_existing_optional_role_restrictions(self):
+        payload = self.valid_protection()
+        payload["settings"]["verification_channel"] = "11"
+        response = self.save(payload)
+        self.assertEqual(response.status_code, 200)
+        self.cog.apply_role_restrictions.reset_mock()
+        payload = response.json
+        payload["settings"]["verification"] = True
+        response = self.save(payload)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.cog.apply_role_restrictions.assert_awaited_once()
+        self.assertTrue(
+            self.cog.apply_role_restrictions.call_args.args[1]["verification"]
+        )
+
+    def test_slash_verification_toggle_uses_shared_optional_setup_service(self):
+        interaction = SimpleNamespace(
+            guild=self.guild,
+            user=SimpleNamespace(id=90),
+            response=SimpleNamespace(defer=AsyncMock()),
+        )
+        self.cog.log = AsyncMock()
+        self.cog.respond = AsyncMock()
+        asyncio.run(
+            Security.security_configure.callback(
+                self.cog, interaction, "verification", "on"
+            )
+        )
+        self.cog.configure_verification.assert_awaited_once_with(self.guild)
+
+    def test_failed_slash_verification_opt_in_keeps_verification_off(self):
+        interaction = SimpleNamespace(
+            guild=self.guild,
+            user=SimpleNamespace(id=90),
+            response=SimpleNamespace(defer=AsyncMock()),
+        )
+        self.cog.log = AsyncMock()
+        self.cog.respond = AsyncMock()
+        self.cog.configure_verification.side_effect = ValueError("Repair permissions.")
+        asyncio.run(
+            Security.security_configure.callback(
+                self.cog, interaction, "verification", "on"
+            )
+        )
+        self.assertFalse(self.cog.settings(1)["verification"])
+        self.assertEqual(self.cog.respond.call_args.args[1], "Repair permissions.")
+        self.cog.log.assert_not_awaited()
+
+    def test_pending_quarantine_keeps_its_unverified_role_until_recovery(self):
+        self.assertEqual(self.save(self.valid_protection()).status_code, 200)
+        self.cog.store.set_state(
+            1, "quarantine", 500, {"roles": [3], "pending": {"joined": 1}}
+        )
+        payload = self.snapshot()
+        payload["settings"]["unverified_role"] = None
+        response = self.save(payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Release or verify", response.json["error"])
+
+    def test_inactive_verification_overlap_does_not_block_core_readiness(self):
+        payload = self.valid_protection()
+        payload["settings"].update(
+            unverified_role="2", verified_role="2", verification_channel="10"
+        )
+        response = self.save(payload)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json["status"]["setup_ready"])
+        self.assertFalse(response.json["status"]["verification_ready"])
 
     def test_unchanged_disabled_verification_retries_pending_cleanup_and_reports_warning(
         self,
@@ -304,8 +451,9 @@ class SecurityRouteTests(unittest.TestCase):
             self.guild, self.channels[11]
         )
         self.assertEqual(
-            self.client.post(route, json={}, headers=self.headers).status_code, 400
+            self.client.post(route, json={}, headers=self.headers).status_code, 200
         )
+        self.cog.configure_verification.assert_awaited_with(self.guild, None)
         self.bot.get_cog = lambda name: None
         self.assertEqual(
             self.client.get("/api/guilds/1/security", headers=self.headers).status_code,
@@ -497,7 +645,7 @@ class SecurityServiceTests(unittest.IsolatedAsyncioTestCase):
         self.cog._send_verification_panel.assert_awaited_once_with(self.channels[12])
 
     async def test_verification_change_does_not_overwrite_concurrent_slash_update(self):
-        async def concurrent_update(guild, candidate):
+        async def concurrent_update(guild, candidate, **kwargs):
             self.cog.settings(1)["nuke_limit"] = 7
             self.cog.save_settings(1)
 
@@ -511,7 +659,7 @@ class SecurityServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_setup_does_not_reenable_after_concurrent_configuration_change(self):
         self.cog.settings(1)["enabled"] = False
 
-        async def concurrent_update(guild, candidate):
+        async def concurrent_update(guild, candidate, **kwargs):
             self.cog._settings[1] = {
                 **copy.deepcopy(self.cog.settings(1)),
                 "nuke_limit": 8,
@@ -588,7 +736,7 @@ class SecurityServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.cog._send_verification_panel.assert_awaited_once_with(replacement)
 
-    async def test_first_setup_creates_all_roles_and_log_channel_and_enables_protection(
+    async def test_first_setup_creates_only_quarantine_and_logs_with_verification_off(
         self,
     ):
         self.cog._settings[1] = copy.deepcopy(DEFAULTS)
@@ -606,7 +754,7 @@ class SecurityServiceTests(unittest.IsolatedAsyncioTestCase):
         log.guild = self.guild
         self.guild.create_text_channel = AsyncMock(return_value=log)
         self.assertEqual(await self.cog.setup_protection(self.guild), [])
-        self.assertEqual(self.guild.create_role.await_count, 3)
+        self.assertEqual(self.guild.create_role.await_count, 1)
         self.assertEqual(
             self.guild.create_text_channel.call_args.args[0], "security-logs"
         )
@@ -617,8 +765,11 @@ class SecurityServiceTests(unittest.IsolatedAsyncioTestCase):
                 saved[key]
                 for key in ("quarantine_role", "unverified_role", "verified_role")
             ],
-            [5, 6, 7],
+            [5, None, None],
         )
+        self.assertFalse(saved["verification"])
+        self.assertIsNone(saved["verification_channel"])
+        self.cog._send_verification_panel.assert_not_awaited()
         self.assertEqual(saved["log_channel"], 14)
         self.cog.apply_role_restrictions.assert_awaited_once()
 
@@ -632,6 +783,313 @@ class SecurityServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.cog.settings(1)["verification"])
         self.cog.quarantine_member.assert_awaited_once()
         self.assertTrue(self.cog.quarantine_member.call_args.kwargs["existing_only"])
+
+    async def test_core_setup_applies_created_role_before_gateway_cache_update(self):
+        del self.cog.apply_role_restrictions
+        self.cog._settings[1] = {**copy.deepcopy(DEFAULTS), "log_channel": 10}
+        self.roles.clear()
+        created_role = Role(self.guild, 20, 1)
+        self.guild.create_role = AsyncMock(return_value=created_role)
+        self.guild.create_text_channel = AsyncMock()
+        for channel in self.guild.channels:
+            channel.overwrites_for.return_value = discord.PermissionOverwrite()
+            channel.set_permissions = AsyncMock()
+        self.assertEqual(await self.cog.setup_protection(self.guild), [])
+        self.assertIsNone(self.guild.get_role(20))
+        self.assertTrue(self.cog.settings(1)["enabled"])
+        self.assertEqual(self.cog.settings(1)["quarantine_role"], 20)
+        self.guild.create_text_channel.assert_not_awaited()
+        for channel in self.guild.channels:
+            channel.set_permissions.assert_awaited_once()
+            self.assertIs(channel.set_permissions.call_args.args[0], created_role)
+            self.assertFalse(
+                channel.set_permissions.call_args.kwargs["overwrite"].view_channel
+            )
+
+    async def test_optional_setup_uses_new_roles_and_channel_with_cold_gateway_caches(
+        self,
+    ):
+        del self.cog.apply_role_restrictions
+        self.cog.settings(1).update(
+            verification=False,
+            unverified_role=None,
+            verified_role=None,
+            verification_channel=None,
+        )
+        created_roles = [Role(self.guild, role_id, 1) for role_id in (20, 21)]
+        self.guild.create_role = AsyncMock(side_effect=created_roles)
+        verification = Mock(spec=discord.TextChannel)
+        verification.id = 30
+        verification.guild = self.guild
+        self.guild.create_text_channel = AsyncMock(return_value=verification)
+        for channel in [*self.guild.channels, verification]:
+            channel.overwrites_for.return_value = discord.PermissionOverwrite()
+            channel.set_permissions = AsyncMock()
+        self.assertEqual(await self.cog.configure_verification(self.guild), [])
+        self.assertIsNone(self.guild.get_role(20))
+        self.assertIsNone(self.guild.get_role(21))
+        self.assertIsNone(self.guild.get_channel(30))
+        self.assertTrue(self.cog.settings(1)["verification"])
+        self.assertEqual(self.cog.settings(1)["verification_channel"], 30)
+        for channel in [*self.guild.channels, verification]:
+            self.assertEqual(channel.set_permissions.await_count, 2)
+            self.assertIs(channel.set_permissions.call_args.args[0], created_roles[0])
+            self.assertEqual(
+                channel.set_permissions.call_args.kwargs["overwrite"].view_channel,
+                channel is verification,
+            )
+        self.cog._send_verification_panel.assert_awaited_once_with(verification)
+
+    async def test_core_setup_and_repair_ignore_stale_disabled_verification_and_preserve_module_choices(
+        self,
+    ):
+        self.cog.settings(1).update(
+            verification=False,
+            unverified_role=998,
+            verified_role=999,
+            verification_channel=999,
+            antinuke=False,
+            antiraid=False,
+        )
+        self.guild.create_role = AsyncMock()
+        self.guild.create_text_channel = AsyncMock()
+        self.assertEqual(await self.cog.setup_protection(self.guild), [])
+        self.assertFalse(self.cog.settings(1)["verification"])
+        self.assertFalse(self.cog.settings(1)["antinuke"])
+        self.assertFalse(self.cog.settings(1)["antiraid"])
+        self.guild.create_role.assert_not_awaited()
+        self.guild.create_text_channel.assert_not_awaited()
+        self.cog._send_verification_panel.assert_not_awaited()
+        self.assertEqual(await self.cog.repair_protection(self.guild), [])
+
+    async def test_inactive_verification_never_changes_unverified_role_channel_permissions(
+        self,
+    ):
+        del self.cog.apply_role_restrictions
+        self.cog.settings(1)["verification"] = False
+        for channel in self.guild.channels:
+            channel.overwrites_for.return_value = discord.PermissionOverwrite()
+            channel.set_permissions = AsyncMock()
+        await self.cog.apply_role_restrictions(self.guild, self.cog.settings(1))
+        for channel in self.guild.channels:
+            self.assertEqual(channel.set_permissions.await_count, 1)
+            self.assertEqual(channel.set_permissions.call_args.args[0].id, 2)
+            self.assertFalse(
+                channel.set_permissions.call_args.kwargs["overwrite"].view_channel
+            )
+
+    async def test_pending_records_do_not_regate_or_delete_messages_when_verification_is_off(
+        self,
+    ):
+        self.pending(500)
+        self.cog.settings(1).update(verification=False, automod=False)
+        self.cog._apply_gate = AsyncMock()
+        await self.cog.protect_new_channel(SimpleNamespace(guild=self.guild))
+        await self.cog.protect_restricted_member(
+            SimpleNamespace(roles=[]),
+            SimpleNamespace(id=500, guild=self.guild, roles=[self.roles[2]]),
+        )
+        self.cog._apply_gate.assert_not_awaited()
+        self.cog.mark_pending.assert_not_awaited()
+        self.cog.bot.user = SimpleNamespace(id=90)
+        self.cog._automod_delete = AsyncMock()
+        await self.cog._check_security_message(
+            SimpleNamespace(
+                guild=self.guild,
+                author=SimpleNamespace(id=500),
+                webhook_id=None,
+                channel=SimpleNamespace(id=10),
+            )
+        )
+        self.cog._automod_delete.assert_not_awaited()
+
+    async def test_opt_in_verification_setup_creates_its_resources_only_when_requested(
+        self,
+    ):
+        self.cog.settings(1).update(
+            verification=False,
+            unverified_role=None,
+            verified_role=None,
+            verification_channel=None,
+        )
+
+        async def create_role(**kwargs):
+            role_id = 20 + self.guild.create_role.await_count
+            self.roles[role_id] = Role(self.guild, role_id, 1)
+            return self.roles[role_id]
+
+        self.guild.create_role = AsyncMock(side_effect=create_role)
+        verification = Mock(spec=discord.TextChannel)
+        verification.id = 30
+        verification.guild = self.guild
+        self.guild.create_text_channel = AsyncMock(return_value=verification)
+        self.assertEqual(await self.cog.configure_verification(self.guild), [])
+        self.assertEqual(self.guild.create_role.await_count, 2)
+        self.assertEqual(
+            self.guild.create_text_channel.call_args.args[0], "verification"
+        )
+        self.assertTrue(self.cog.settings(1)["verification"])
+        self.assertEqual(self.cog.settings(1)["verification_channel"], 30)
+        self.cog._send_verification_panel.assert_awaited_once_with(verification)
+
+    async def test_selected_verification_channel_creates_only_missing_optional_roles(
+        self,
+    ):
+        self.cog.settings(1).update(
+            verification=False,
+            unverified_role=None,
+            verified_role=None,
+            verification_channel=None,
+        )
+
+        async def create_role(**kwargs):
+            role_id = 20 + self.guild.create_role.await_count
+            self.roles[role_id] = Role(self.guild, role_id, 1)
+            return self.roles[role_id]
+
+        self.guild.create_role = AsyncMock(side_effect=create_role)
+        self.guild.create_text_channel = AsyncMock()
+        self.assertEqual(
+            await self.cog.configure_verification(self.guild, self.channels[12]), []
+        )
+        self.assertEqual(self.guild.create_role.await_count, 2)
+        self.guild.create_text_channel.assert_not_awaited()
+        self.assertTrue(self.cog.settings(1)["verification"])
+        self.assertEqual(self.cog.settings(1)["verification_channel"], 12)
+        self.cog._send_verification_panel.assert_awaited_once_with(self.channels[12])
+
+    async def test_default_setup_preserves_enabled_verification_and_existing_resources(
+        self,
+    ):
+        self.guild.create_role = AsyncMock()
+        self.guild.create_text_channel = AsyncMock()
+        self.assertEqual(await self.cog.setup_protection(self.guild), [])
+        self.guild.create_role.assert_not_awaited()
+        self.guild.create_text_channel.assert_not_awaited()
+        self.assertTrue(self.cog.settings(1)["verification"])
+        self.assertEqual(self.cog.settings(1)["verification_channel"], 11)
+        self.cog._send_verification_panel.assert_awaited_once_with(self.channels[11])
+
+    async def test_verification_opt_in_rejects_overlapping_protection_roles(self):
+        self.guild.create_role = AsyncMock()
+        self.guild.create_text_channel = AsyncMock()
+        for unverified, verified in ((2, 4), (3, 2), (3, 3)):
+            with self.subTest(unverified=unverified, verified=verified):
+                self.cog.settings(1).update(
+                    verification=False,
+                    unverified_role=unverified,
+                    verified_role=verified,
+                )
+                with self.assertRaisesRegex(ValueError, "different roles"):
+                    await self.cog.configure_verification(self.guild, self.channels[12])
+        self.guild.create_role.assert_not_awaited()
+        self.guild.create_text_channel.assert_not_awaited()
+        self.cog.apply_role_restrictions.assert_not_awaited()
+        self.cog._send_verification_panel.assert_not_awaited()
+
+    async def test_waiting_verification_event_cannot_restrict_after_disable(self):
+        del self.cog.mark_pending
+        self.cog._member_locks = {}
+        self.cog._apply_gate = AsyncMock()
+        member = SimpleNamespace(id=500, guild=self.guild, add_roles=AsyncMock())
+        lock = self.cog.member_lock(1, 500)
+        await lock.acquire()
+        task = asyncio.create_task(self.cog.mark_pending(member))
+        try:
+            await asyncio.sleep(0)
+            self.cog.settings(1)["verification"] = False
+        finally:
+            lock.release()
+        self.assertFalse(await task)
+        member.add_roles.assert_not_awaited()
+        self.cog._apply_gate.assert_not_awaited()
+        self.assertIsNone(self.cog.store.get_state(1, "pending", 500))
+
+    async def test_disable_during_role_assignment_keeps_cleanup_retry_without_regating(
+        self,
+    ):
+        del self.cog.mark_pending
+        del self.cog.release_pending
+        self.cog._member_locks = {}
+        self.cog.is_trusted = Mock(return_value=False)
+        self.cog.can_manage = Mock(return_value=True)
+        self.cog.log = AsyncMock()
+        self.cog._apply_gate = AsyncMock()
+        self.cog._restore_gate = AsyncMock(return_value=True)
+        member = SimpleNamespace(
+            id=500,
+            guild=self.guild,
+            roles=[],
+            add_roles=AsyncMock(),
+            remove_roles=AsyncMock(),
+            bot=False,
+            guild_permissions=discord.Permissions.none(),
+        )
+
+        async def disable(role, **kwargs):
+            member.roles.append(role)
+            self.cog.settings(1)["verification"] = False
+
+        member.add_roles.side_effect = disable
+        self.cog.resolve_member = AsyncMock(return_value=member)
+        self.assertFalse(await self.cog.mark_pending(member))
+        self.cog._apply_gate.assert_not_awaited()
+        self.assertIsNotNone(self.cog.store.get_state(1, "pending", 500))
+        self.assertEqual(await self.cog.refresh_pending_members(self.guild), [])
+        member.remove_roles.assert_awaited_once_with(
+            self.roles[3], reason="Security: verification completed"
+        )
+        self.assertEqual(member.add_roles.await_count, 1)
+        self.assertIsNone(self.cog.store.get_state(1, "pending", 500))
+        self.assertEqual(self.cog.log.call_args.args[1], "Verification gate released")
+
+    async def test_disabled_verification_role_assignment_is_not_an_antinuke_bypass(
+        self,
+    ):
+        self.cog._init_antinuke()
+        self.pending(500)
+        event = SimpleNamespace(
+            action=SimpleNamespace(name="member_role_update"),
+            guild=self.guild,
+            target=SimpleNamespace(id=500),
+            before=SimpleNamespace(roles=[]),
+            after=SimpleNamespace(roles=[self.roles[4]]),
+        )
+        self.assertTrue(self.cog._nuke_immediate(event, self.cog.settings(1)))
+        self.cog.settings(1)["verification"] = False
+        self.assertFalse(self.cog._nuke_immediate(event, self.cog.settings(1)))
+
+    async def test_quarantine_recovery_remembers_original_unverified_role_after_disable(
+        self,
+    ):
+        self.cog._member_locks = {}
+        self.cog.is_trusted = Mock(return_value=False)
+        self.cog.can_manage = Mock(return_value=True)
+        self.cog.log = AsyncMock()
+        self.cog._apply_gate = AsyncMock(return_value=True)
+        self.cog._restore_gate = AsyncMock(return_value=True)
+        member = SimpleNamespace(
+            id=500,
+            guild=self.guild,
+            roles=[self.guild.default_role, self.roles[3], self.roles[4]],
+            voice=None,
+            edit=AsyncMock(),
+        )
+        self.cog.resolve_member = AsyncMock(return_value=member)
+        self.pending(500)
+        self.assertEqual(
+            await self.cog.quarantine_member(member, "Repeated destructive actions"),
+            "Quarantined.",
+        )
+        self.assertEqual(
+            self.cog.store.get_state(1, "quarantine", 500)["unverified_role"], 3
+        )
+        self.cog.settings(1).update(verification=False, unverified_role=None)
+        member.roles = [self.guild.default_role, self.roles[2]]
+        self.assertEqual(await self.cog.release_member(member), "Quarantine released.")
+        self.assertEqual(member.edit.call_args.kwargs["roles"], [self.roles[4]])
+        self.assertIsNone(self.cog.store.get_state(1, "quarantine", 500))
+        self.assertIsNone(self.cog.store.get_state(1, "pending", 500))
 
     async def test_quarantine_repair_queue_finishes_instead_of_readding_successful_members(
         self,

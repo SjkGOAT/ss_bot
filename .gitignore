@@ -6,3 +6,5 @@ data/
 tests/__pycache__/
 dashboard/__pycache__/
 configs/
+.vscode/
+.ruff_cache/

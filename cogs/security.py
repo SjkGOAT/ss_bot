@@ -86,6 +86,15 @@ REQUIRED_PERMISSIONS = (
     "ban_members",
 )
 
+VERIFICATION_ROLE_FIELDS = ("unverified_role", "verified_role")
+
+
+def protection_role_fields(config):
+    return ("quarantine_role",) + (
+        VERIFICATION_ROLE_FIELDS if config["verification"] else ()
+    )
+
+
 DANGEROUS_PERMISSIONS = (
     "administrator",
     "manage_guild",
@@ -266,8 +275,12 @@ class AntiNukeMixin:
                 live = entry.guild.get_role(role.id)
                 if live and live.permissions.value & self._nuke_permissions:
                     return True
-                if role.id == config["verified_role"] and self.store.get_state(
-                    entry.guild.id, "pending", str(entry.target.id)
+                if (
+                    config["verification"]
+                    and role.id == config["verified_role"]
+                    and self.store.get_state(
+                        entry.guild.id, "pending", str(entry.target.id)
+                    )
                 ):
                     return True
             return any(
@@ -852,8 +865,10 @@ class MessageRaidMixin:
             quarantined = self.store.get_state(
                 message.guild.id, "quarantine", message.author.id
             )
-            pending = self.store.get_state(
-                message.guild.id, "pending", message.author.id
+            pending = (
+                self.store.get_state(message.guild.id, "pending", message.author.id)
+                if config["verification"]
+                else None
             )
             if (
                 quarantined
@@ -1338,7 +1353,8 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 return (
                     "Failed: member is trusted, owns the server, or is above my role."
                 )
-            role = guild.get_role(self.settings(guild.id)["quarantine_role"] or 0)
+            config = self.settings(guild.id)
+            role = guild.get_role(config["quarantine_role"] or 0)
             if not self.safe_role(role):
                 return "Failed: run /security setup to repair the quarantine role."
             retained = [r for r in member.roles if r.managed]
@@ -1362,6 +1378,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                     "reason": reason[:500],
                     "at": time.time(),
                     "pending": self.store.get_state(guild.id, "pending", member.id),
+                    "unverified_role": config["unverified_role"],
                 }
                 self.store.set_state(guild.id, "quarantine", member.id, state)
             try:
@@ -1406,13 +1423,22 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             if not self.can_manage(member):
                 return "Failed: this member is above my role."
             config = self.settings(guild.id)
+            inactive_roles = (
+                {config["unverified_role"], state.get("unverified_role")}
+                if not config["verification"]
+                else set()
+            )
             roles = [
                 r
                 for r in member.roles
-                if not r.is_default() and r.id != config["quarantine_role"]
+                if not r.is_default()
+                and r.id != config["quarantine_role"]
+                and r.id not in inactive_roles
             ]
             missing = []
             for role_id in state["roles"]:
+                if role_id in inactive_roles:
+                    continue
                 role = guild.get_role(role_id)
                 if self.safe_role(role):
                     if role not in roles:
@@ -1474,6 +1500,8 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         async with self.member_lock(member.guild.id, member.id):
             guild = member.guild
             config = self.settings(guild.id)
+            if not config["enabled"] or not config["verification"]:
+                return False
             pending = self.store.get_state(guild.id, "pending", member.id)
             if existing_only and not pending:
                 return False
@@ -1508,6 +1536,9 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                     "Verification role failed",
                     f"Could not mark member {member.id} unverified.",
                 )
+            config = self.settings(guild.id)
+            if not config["enabled"] or not config["verification"]:
+                return False
             return await self._apply_gate(member, "pending")
 
     async def release_pending(self, member):
@@ -1520,22 +1551,33 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             if member is None:
                 return False
             verified = guild.get_role(config["verified_role"] or 0)
-            if not self.safe_role(verified) or not self.can_manage(member):
+            safe_verified = self.safe_role(verified)
+            if (config["verification"] and not safe_verified) or not self.can_manage(
+                member
+            ):
                 return False
             unverified = guild.get_role(config["unverified_role"] or 0)
-            await member.add_roles(verified, reason="Security: verification completed")
+            if config["verification"] and safe_verified:
+                await member.add_roles(
+                    verified, reason="Security: verification completed"
+                )
             if unverified and unverified in member.roles:
                 await member.remove_roles(
                     unverified, reason="Security: verification completed"
                 )
             if not await self._restore_gate(member):
-                await self._apply_gate(member, "pending")
+                if self.settings(guild.id)["verification"]:
+                    await self._apply_gate(member, "pending")
                 return False
             self.store.delete_state(guild.id, "pending", member.id)
             await self.log(
                 guild,
-                "Member verified",
-                f"Member {member.id} completed verification.",
+                "Member verified"
+                if config["verification"]
+                else "Verification gate released",
+                f"Member {member.id} completed verification."
+                if config["verification"]
+                else f"Restored access for member {member.id} after verification was disabled.",
                 discord.Color.green(),
             )
             return True
@@ -1686,7 +1728,11 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             return
         ids = {
             int(key)
-            for kind in ("pending", "quarantine")
+            for kind in (
+                ("pending", "quarantine")
+                if self.settings(guild.id)["verification"]
+                else ("quarantine",)
+            )
             for key, _ in self.store.states(guild.id, kind)
         }
         for member_id in ids:
@@ -1695,7 +1741,9 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 async with self.member_lock(guild.id, member_id):
                     if self.store.get_state(guild.id, "quarantine", member_id):
                         mode = "quarantine"
-                    elif self.store.get_state(guild.id, "pending", member_id):
+                    elif self.settings(guild.id)[
+                        "verification"
+                    ] and self.store.get_state(guild.id, "pending", member_id):
                         mode = "pending"
                     else:
                         continue
@@ -1723,7 +1771,9 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 await self.quarantine_member(
                     after, "Quarantine role tampering", existing_only=True
                 )
-        elif self.store.get_state(after.guild.id, "pending", after.id):
+        elif self.settings(after.guild.id)["verification"] and self.store.get_state(
+            after.guild.id, "pending", after.id
+        ):
             await self.mark_pending(after, existing_only=True)
 
     def validate_setup_permissions(self, guild):
@@ -1742,13 +1792,21 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 "Remove dangerous management permissions from @everyone before enabling protection."
             )
 
-    async def apply_role_restrictions(self, guild, config):
+    async def apply_role_restrictions(
+        self, guild, config, *, roles=None, channels=None
+    ):
+        role_fields = ("quarantine_role",) + (
+            ("unverified_role",) if config["verification"] else ()
+        )
+        roles = roles or {}
+        target_channels = {channel.id: channel for channel in guild.channels}
+        target_channels.update({channel.id: channel for channel in channels or ()})
         for channel in sorted(
-            guild.channels,
+            target_channels.values(),
             key=lambda item: not isinstance(item, discord.CategoryChannel),
         ):
-            for key in ("quarantine_role", "unverified_role"):
-                role = guild.get_role(config[key] or 0)
+            for key in role_fields:
+                role = guild.get_role(config[key] or 0) or roles.get(config[key])
                 if not self.safe_role(role):
                     raise ValueError(
                         f"Choose a safe {key.replace('_', ' ')} below the bot's role."
@@ -1768,15 +1826,26 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 )
 
     async def setup_protection(
-        self, guild, log_channel=None, verification_channel=None
+        self,
+        guild,
+        log_channel=None,
+        verification_channel=None,
+        *,
+        enable_verification=False,
     ):
         self.validate_setup_permissions(guild)
         config = self.settings(guild.id)
         expected = copy.deepcopy(config)
-        log_channel = log_channel or guild.get_channel(config["log_channel"] or 0)
-        verification_channel = verification_channel or guild.get_channel(
-            config["verification_channel"] or 0
+        verification_requested = (
+            enable_verification
+            or config["verification"]
+            or verification_channel is not None
         )
+        log_channel = log_channel or guild.get_channel(config["log_channel"] or 0)
+        if verification_requested:
+            verification_channel = verification_channel or guild.get_channel(
+                config["verification_channel"] or 0
+            )
         if (
             verification_channel
             and log_channel
@@ -1786,22 +1855,29 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         for channel in (log_channel, verification_channel):
             if channel is not None:
                 self.validate_message_channel(guild, channel)
-        for key, name in (
-            ("quarantine_role", "Quarantined"),
-            ("unverified_role", "Unverified"),
-            ("verified_role", "Verified"),
-        ):
+        role_definitions = [("quarantine_role", "Quarantined")]
+        if verification_requested:
+            role_definitions.extend(
+                (("unverified_role", "Unverified"), ("verified_role", "Verified"))
+            )
+            role_ids = [
+                config[key] for key, _ in role_definitions if config[key] is not None
+            ]
+            if len(role_ids) != len(set(role_ids)):
+                raise ValueError(
+                    "Quarantine, unverified, and verified roles must be different roles."
+                )
+        resolved_roles = {}
+        for key, name in role_definitions:
             role = guild.get_role(config[key] or 0)
             if role and not self.safe_role(role):
                 raise ValueError(
                     f"Repair the {name} role permissions or move my role above it, then retry."
                 )
-        for key, name in (
-            ("quarantine_role", "Quarantined"),
-            ("unverified_role", "Unverified"),
-            ("verified_role", "Verified"),
-        ):
-            if guild.get_role(config[key] or 0) is None:
+            if role:
+                resolved_roles[role.id] = role
+        for key, name in role_definitions:
+            if config[key] not in resolved_roles:
                 role = await guild.create_role(
                     name=name,
                     permissions=discord.Permissions.none(),
@@ -1812,6 +1888,11 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 config[key] = role.id
                 self.save_settings(guild.id)
                 expected = copy.deepcopy(config)
+                resolved_roles[role.id] = role
+                if not self.safe_role(role):
+                    raise ValueError(
+                        f"Repair the {name} role permissions or move my role above it, then retry."
+                    )
         if log_channel is None:
             log_channel = await guild.create_text_channel(
                 "security-logs",
@@ -1823,7 +1904,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 },
                 reason="Security setup",
             )
-        if verification_channel is None and expected["verification"]:
+        if verification_channel is None and verification_requested:
             self.check_configuration(guild.id, expected)
             verification_channel = await guild.create_text_channel(
                 "verification",
@@ -1841,7 +1922,14 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         if verification_channel:
             candidate["verification_channel"] = verification_channel.id
             candidate["verification"] = True
-        await self.apply_role_restrictions(guild, candidate)
+        await self.apply_role_restrictions(
+            guild,
+            candidate,
+            roles=resolved_roles,
+            channels=[
+                channel for channel in (log_channel, verification_channel) if channel
+            ],
+        )
         self.check_configuration(guild.id, expected)
         config = self.settings(guild.id)
         config.update(
@@ -1873,7 +1961,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         expected = copy.deepcopy(self.settings(guild.id))
         if not all(
             self.safe_role(guild.get_role(expected[key] or 0))
-            for key in ("quarantine_role", "unverified_role", "verified_role")
+            for key in protection_role_fields(expected)
         ):
             raise ValueError(
                 "Choose valid protection roles, or run security setup to create missing roles."
@@ -1940,35 +2028,20 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
                 f"The bot needs View Channel, Send Messages, and Embed Links in #{channel.name}."
             )
 
-    async def configure_verification(self, guild, channel):
+    async def configure_verification(self, guild, channel=None):
         config = self.settings(guild.id)
-        if not config["enabled"] or not all(
-            self.safe_role(guild.get_role(config[key] or 0))
-            for key in ("quarantine_role", "unverified_role", "verified_role")
+        if not config["enabled"] or not self.safe_role(
+            guild.get_role(config["quarantine_role"] or 0)
         ):
-            raise ValueError("Set up security first to create valid protection roles.")
-        self.validate_message_channel(guild, channel)
-        if channel.id == config["log_channel"]:
-            raise ValueError("Choose a channel separate from security logs.")
-        expected = copy.deepcopy(config)
-        candidate = {
-            **expected,
-            "verification_channel": channel.id,
-            "verification": True,
-        }
-        await self.apply_role_restrictions(guild, candidate)
-        self.check_configuration(guild.id, expected)
-        config = self.settings(guild.id)
-        config.update(verification_channel=channel.id, verification=True)
-        self.save_settings(guild.id)
-        warnings = await self.refresh_pending_members(guild)
-        try:
-            await self._send_verification_panel(channel)
-        except discord.HTTPException:
-            warnings.append(
-                "Verification is enabled, but its panel could not be posted. Retry Post verification panel."
+            raise ValueError(
+                "Run core security setup first to create the quarantine role."
             )
-        return warnings
+        if channel is not None:
+            self.validate_message_channel(guild, channel)
+            if channel.id == config["log_channel"]:
+                raise ValueError("Choose a channel separate from security logs.")
+            return await self.setup_protection(guild, verification_channel=channel)
+        return await self.setup_protection(guild, enable_verification=True)
 
     async def refresh_pending_members(self, guild, limit=None, retry_only=False):
         locks = getattr(self, "_pending_refresh_locks", None)
@@ -2064,7 +2137,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         )
         await self.respond(
             interaction,
-            "Security enabled. Anti-nuke, raid detection, spam and content filters are active. "
+            "Core security setup is complete. Enabled modules use your saved settings. "
             + (
                 "New members must complete verification. "
                 if config["verification"]
@@ -2126,7 +2199,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             ),
         )
         problems = []
-        for key in ("quarantine_role", "unverified_role", "verified_role"):
+        for key in protection_role_fields(config):
             if not self.safe_role(guild.get_role(config[key] or 0)):
                 problems.append(
                     f"Repair {key.replace('_', ' ')} using /security setup."
@@ -2143,11 +2216,15 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         ):
             if not getattr(guild.me.guild_permissions, name):
                 problems.append(f"Missing {name.replace('_', ' ')} permission.")
-        if not self.bot.intents.members or not self.bot.intents.message_content:
+        if (
+            config["antiraid"] or config["verification"]
+        ) and not self.bot.intents.members:
             problems.append(
-                "Enable Members and Message Content intents in code and the Developer Portal."
+                "Enable the Members intent in code and the Developer Portal."
             )
-        if not self.bot.intents.moderation:
+        if config["automod"] and not self.bot.intents.message_content:
+            problems.append("Enable the Message Content intent for auto-moderation.")
+        if config["antinuke"] and not self.bot.intents.moderation:
             problems.append("Enable the moderation event intent.")
         if config["verification"] and not guild.get_channel(
             config["verification_channel"] or 0
@@ -2198,27 +2275,15 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             parsed = value.casefold() in ("on", "true")
             if (
                 parsed
-                and setting in ("enabled", "verification")
+                and setting == "enabled"
                 and not all(
                     self.safe_role(interaction.guild.get_role(config[key] or 0))
-                    for key in ("quarantine_role", "verified_role", "unverified_role")
+                    for key in protection_role_fields(config)
                 )
             ):
                 await self.respond(
                     interaction,
                     "Run /security setup first to create valid protection roles.",
-                )
-                return
-            if (
-                parsed
-                and setting == "verification"
-                and not interaction.guild.get_channel(
-                    config["verification_channel"] or 0
-                )
-            ):
-                await self.respond(
-                    interaction,
-                    "Run /security panel to choose a verification channel first.",
                 )
                 return
         elif setting in LIMITS:
@@ -2241,14 +2306,25 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             )
             return
         await interaction.response.defer(ephemeral=True)
-        config[setting] = parsed
-        self.save_settings(interaction.guild.id)
+        warnings = []
+        if setting == "verification" and parsed:
+            try:
+                warnings = await self.configure_verification(interaction.guild)
+            except (ValueError, discord.HTTPException) as error:
+                await self.respond(interaction, str(error))
+                return
+        else:
+            config[setting] = parsed
+            self.save_settings(interaction.guild.id)
         result = f"{setting} set to {parsed}."
-        if setting == "verification" and not parsed:
-            warnings = await self.refresh_pending_members(interaction.guild)
+        if setting == "verification":
+            if not parsed:
+                warnings = await self.refresh_pending_members(interaction.guild)
             result += (
                 " " + " ".join(warnings)
                 if warnings
+                else " New arrivals must complete verification."
+                if parsed
                 else " Pending verification gates were released."
             )
         if setting == "enabled" and not parsed:
@@ -2456,7 +2532,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
         description="Enable verification and send its persistent button panel.",
     )
     async def security_panel(
-        self, interaction: discord.Interaction, channel: discord.TextChannel
+        self, interaction: discord.Interaction, channel: discord.TextChannel = None
     ):
         await interaction.response.defer(ephemeral=True)
         try:
@@ -2466,7 +2542,7 @@ class Security(AntiNukeMixin, MessageRaidMixin, commands.Cog):
             return
         await self.respond(
             interaction,
-            f"Verification enabled in {channel.mention}. New arrivals must verify."
+            "Verification is enabled. New arrivals must verify in the configured verification channel."
             + (" " + " ".join(warnings) if warnings else ""),
         )
 

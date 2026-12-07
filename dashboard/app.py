@@ -502,6 +502,7 @@ def create_app(bot=None, store=None, oauth_client=None):
     from dashboard.general import register_general_routes
     from dashboard.security import register_security_routes
     from dashboard.tickets import register_ticket_routes
+    from dashboard.webhooks import register_webhook_routes
 
     route_options = {
         "on_bot": on_bot,
@@ -512,6 +513,7 @@ def create_app(bot=None, store=None, oauth_client=None):
     register_general_routes(app, **route_options)
     register_security_routes(app, **route_options)
     register_ticket_routes(app, **route_options)
+    register_webhook_routes(app, **route_options)
     return app
 
 

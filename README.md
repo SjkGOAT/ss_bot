@@ -1,63 +1,117 @@
-# SSupport
+# SSupport Bot
 
-A Discord bot with a local dashboard for server security, member messages, support tickets, economy, and message counting.
+![SSupport Bot](https://cdn.discordapp.com/icons/1377616434078945280/07047ba66e0745210fc10de77cee257f.webp?size=1536)
 
-## Run
+![Hackatime Badge](https://hackatime.hackclub.com/api/v1/badge/U0CNWC36Q4V/SjkGOAT/ss_bot)
 
-1. Create a Python virtual environment and install `requirements.txt`.
-2. Create `.env` in the project root and set `DISCORD_TOKEN`.
-3. Set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, and `DISCORD_REDIRECT_URI` in `.env`. The default client ID is `1485587541129429052` and the default callback is `http://localhost:5000/callback`. Register that exact callback in the application's OAuth2 settings in the Discord Developer Portal.
-4. Enable Server Members and Message Content privileged intents for the bot in the Discord Developer Portal.
-5. Run `python main.py`, open `http://localhost:5000`, and choose **Log in with Discord**. Sign-in opens the server picker. All your Discord servers appear; choose **Manage** for an installed server where you have Administrator permission, or **Invite bot** for an eligible server where SSupport is absent. Other servers are marked as requiring Administrator permission.
+-  **SSupport Bot** is a multifunctionality Discord Bot built for developers that need ONE functional bot that does everything.
 
-Dashboard login uses Discord OAuth with `identify` and `guilds` scopes. No dashboard access token is needed. Only servers shared by the signed-in administrator and the bot are shown, and every server API enforces access again. OAuth access and refresh tokens remain on the server. Signing out revokes the Discord session; restarting the dashboard signs users out.
+-  The bot's features include:
+    1. Security Setup (inspired by Wick)
+    2. Anti-Nuke
+    3. Anti-Raid
+    4. Ticket Panels
+    5. Utility Functions (like /embed and others)
+    6. Economy System
+    7. Message Counting System
+    8. Welcome and Goodbye messages + Join Roles
+    9. An easy to use dashboard to set everything up.
+    10. Webhook message and embed composer with a live preview.
 
-The public homepage is `/`; the server picker is `/servers`; selected server controls use `/dashboard?guild_id=SERVER_ID`. The homepage includes the supplied Discord invitation link. Terms of Service and Privacy Policy are public at `/terms` and `/privacy`. The supplied `dashboard/ssupport.png` provides the logo and favicon. When exposing the dashboard remotely, use HTTPS and provide a stable random `SS_DASHBOARD_SECRET`. HTTPS callback URLs automatically enable secure session cookies; `SS_DASHBOARD_SECURE_COOKIE=1` can also enable them explicitly. Set `DISCORD_REDIRECT_URI` to the public callback URL, including any custom callback path, and register the same URL with Discord. Open the dashboard using that same hostname; `/login` redirects to the configured origin when necessary.
 
-If one reverse proxy terminates HTTPS, set `SS_DASHBOARD_TRUST_PROXY=1` so the dashboard recognizes the public scheme and hostname. This trusts exactly one `X-Forwarded-Proto` and `X-Forwarded-Host` hop; the proxy must overwrite these headers, and the dashboard backend must only be reachable through that trusted proxy. The default is `0`, which ignores forwarded headers. Forwarded client addresses, ports, and URL prefixes are never trusted.
+## Installation Guide
 
-## Dashboard settings
+To setup this open-source repo for your OWN Discord Bot, you should do the following:
 
-- **Security:** a dedicated setup and repair page creates protection roles and logging, checks permissions and intents, and lists quarantined or pending members with release/verification controls. Additional pages configure anti-nuke actions and thresholds, bot/webhook protection, raid detection and manual holds, spam and content filters, verification, logging, trust lists, and exemptions.
-- **Welcome and goodbye:** independent messages, embeds, destinations, automatic deletion, mentions, bot exclusions, welcome DMs, and join roles. Previews use sample member data; test messages use saved settings.
-- **Tickets:** create, edit, remove, and publish panels, configure staff and notification roles, categories, buttons, channel naming, opening limits, close requests, and transcript retention. Browse, download, and delete private transcript archives, or manually export an active ticket.
-- **Economy:** starting balances, daily rewards and streaks, work rewards, cooldowns, transaction limits, and earning controls.
-- **General:** per-server command prefixes, message counting, and channel/role exclusions. Bot owners can also change the bot activity, which is shared across every server.
+1.  Copy `.env.example` to `.env` and fill in your settings.
 
-Select a server before editing. Save applies settings to the running bot without a restart. Conflicting edits from another session or Discord command require reloading before saving again. Light, dark, and system themes are remembered in the browser.
+    - **Fill the following from the** [Discord Developer Portal](https://discord.com/developers/applications):
 
-Security setup creates protection roles and configures channel permission overwrites. The bot needs suitable Discord permissions and a role above the members and roles it manages. Disabling security keeps existing quarantine restrictions until members are released. Disabling verification attempts to release pending verification gates and reports incomplete work.
+    1. ```DISCORD_TOKEN=put_your_discord_bot_token_here```
 
-Ticket category, naming, and opening messages determine newly created tickets. Staff role changes also synchronize access to existing active tickets; permission failures are reported and can be retried by refreshing the panel. Editing a panel updates its posted message when possible; the dashboard reports refresh failures. Removing a panel preserves existing ticket records and their settings. Economy starting balance changes affect new accounts and preserve existing balances.
+    2. ```DISCORD_CLIENT_ID=your_discord_bot_client_id_here```
+    3. ```DISCORD_CLIENT_SECRET=your_discord_bot_client_secret_here```
+    4. ```DISCORD_REDIRECT_URI=your_discord_bot_redirect_uri_here```
 
-Automatic ticket transcripts are enabled by default per panel and saved before channel deletion. Export failure or incomplete history stops closure so the conversation remains available. The private HTML archive contains message text, authors, timestamps, embeds, and attachment links; attachment bytes, deleted messages, edit history, reactions, and thread conversations are not backed up. Exports are bounded to 5,000 messages and 10 MiB. Archives expire after their panel's configured 1–365 days (30 days by default), fixed at export time, and can be deleted sooner by authorized administrators. Scheduled and archive-access cleanup remove expired copies; downloaded files and host backups remain outside that cleanup. Disabling automatic transcripts affects future exports and does not remove existing archives.
+    - **Fill the following:**
 
-The published policies describe this implementation's actual data handling, including local JSON records, in-memory OAuth sessions, functional browser storage, and operator-assisted privacy requests. They do not invent an operator company, support address, automatic deletion of all records, or a governing jurisdiction. The hosting operator should keep them current with deployment practices and provide an appropriate contact channel to server administrators.
+    1. ```OWNER_ID=your_discord_user_id_here```
+        -> Copy paste your Discord Account's user ID.
 
-Discord IDs remain strings in dashboard requests to preserve their precision. Configuration and runtime records are stored in JSON files under `configs/` and `data/`; do not commit those directories or `.env`.
+    2. ```SS_DASHBOARD_HOST=hostname_or_ip_here```
+    -> The server's IP or hostname (where you are hosting the bot)
 
-## Checks
 
-Run the Python regression suite with:
+2. Run the following commands in your terminal. (You need latest Python version installed):
 
-```powershell
-python -m unittest discover -v
+    1. ```python -m pip install -r requirements.txt```
+
+    2. ```python main.py```
+
+
+**IF EVERYTHING WAS CONFIGUIRED CORRECTLY, IT SHOULD WORK, IF NOT, RAISE AN ISSUE ON THE GITHUB REPOSITORY.**
+
+## Custom emojis
+
+All emojis used by the bot have an `EMOJI_*_ID` entry in `.env.example`. Set the matching entry in `.env` to the numeric Discord emoji ID:
+
+```dotenv
+EMOJI_HOME_ID=123456789012345678
+EMOJI_SHIELD_ID=123456789012345679
+EMOJI_TIP_ID=123456789012345680
 ```
 
-Optional formatting and syntax checks:
+You can use emojis uploaded to the bot application's **Emojis** page in the Discord Developer Portal. The bot reads the IDs directly from `.env` and resolves application emoji names and animation details at startup. Server emojis must be accessible to the bot. Leave an ID blank to keep its default emoji. Restart the bot after changing `.env`.
 
-```powershell
-python -m pip install ruff
-python -m ruff check . --select E9,F,I
-python -m ruff format --check .
-node --check dashboard/static/dashboard.js
-```
+## Webhook composer
 
-Optional browser regression checks run against simulated Discord API responses and do not contact a live server:
+Sign in to the dashboard, open a server you administer, and choose **Webhooks** in the sidebar.
 
-```powershell
-python -m pip install playwright
-python -m playwright install chromium
-$env:SS_RUN_BROWSER_TESTS = "1"
-python -m unittest tests.test_dashboard_ui -v
-```
+1. Select an existing server webhook, create one with a channel and name, or paste a custom Discord webhook URL belonging to that server. Creating or selecting webhooks requires the bot's **View Channel** and **Manage Webhooks** permissions; a custom URL requires access to its channel.
+2. Write your message and optionally override the webhook's display name and avatar for this send.
+3. Add up to 10 embeds with titles, descriptions, colors, author details, images, thumbnails, footers, timestamps, and up to 25 fields per embed. The live preview follows your edits.
+4. Click **Send to Discord** to send the current draft. The result links to the posted message. Each click sends a new message.
+
+**Message JSON** imports and exports Discord message payloads (`content`, `embeds`, `username`, `avatar_url`, `tts`, and `silent`). The export excludes the webhook destination and token. Drafts and pasted webhook URLs stay in the open page's memory and clear on reload, server switch, or sign-out. Sending uses your current draft without saving dashboard settings. Mentions do not generate notifications. Discord's 2,000-character message and 6,000-character combined embed limits are checked before sending.
+
+## How It Was Made and Problems Faced.
+
+- It was made in VS Code ofcourse.
+
+- One of the biggest problems I had faced when building this bot was that I had NO clue how to use the `discord.py` package with Python, since every Discord Bot I had ever made was purely vibe-coded.
+
+- The easiest solution to that was to watch a video guide and get AI to make a small documentation for me, which is exactly what I did.
+
+
+## Where AI was ACTUALLY used for the project.
+
+- Well, I tried my best NOT to use AI, but in some aspects, I was forced to.
+
+- The aspects in which I used AI for was:
+
+    1. The improvement of Dashboard UI and CSS (it's very obvious) since I was previously using a free public template from the internet.
+
+    2. The logic of few commands in Security.
+
+    3. Some of the JavaScript handling for smooth dashboard experience.
+
+    4. Some JSON logic.
+
+    5. Help command auto-detecting cogs and commands logic.
+
+- Almost all other commands, logics and files was made by me and/or referred from the internet and not made by AI.
+
+**Anyways,** screenshots:
+
+![Customizable Ticket System](https://cdn.discordapp.com/attachments/1377616577880522825/1579207175371235509/image.png?ex=6b16feca&is=6b15ad4a&hm=445a0c60578b883b562045dd30b9aac20824a97d58ac98bc94b08ae6646b8977&)
+-> Customizable Ticket System
+
+![Interactive Dropdown Based Help Command](https://cdn.discordapp.com/attachments/1416091767589048474/1579207795323179148/image.png?ex=6b16ff5e&is=6b15adde&hm=bf23f813742a0aec7a96e23f1ac84568f6a8eb2e7185bb53cc21d653c4410b3b&)
+-> Interactive Dropdown Based Help Command
+
+![Customizable Dashboard Features](https://cdn.discordapp.com/attachments/1416091767589048474/1579208096323080284/image.png?ex=6b16ffa6&is=6b15ae26&hm=a4bb0aec68cbdbdc085478314a2787e3f2f1f5385490bf139da7088f12669091&)
+-> Features you can customize through the dashboard.
+
+AND MANY MORE!
+
+**There are many more features coming."

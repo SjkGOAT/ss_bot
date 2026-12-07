@@ -311,6 +311,58 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.member.add_roles.assert_not_awaited()
         self.assertIsNotNone(self.cog.store.get_state(1, "quarantine", 10))
 
+    async def test_disabling_verification_restores_pending_access_without_a_verified_role(
+        self,
+    ):
+        unverified = self.role(43)
+        self.config.update(verification=False, unverified_role=43, verified_role=99)
+        self.guild.get_role = Mock(side_effect={43: unverified}.get)
+        self.cog.safe_role = Mock(side_effect=lambda role: role is not None)
+        self.member.roles = [self.default_role, unverified]
+        self.cog.store.set_state(1, "pending", 10, {"joined": time.time()})
+        self.cog._restore_gate = AsyncMock(return_value=True)
+        self.assertTrue(await self.cog.release_pending(self.member))
+        self.member.add_roles.assert_not_awaited()
+        self.member.remove_roles.assert_awaited_once_with(
+            unverified, reason="Security: verification completed"
+        )
+        self.assertIsNone(self.cog.store.get_state(1, "pending", 10))
+
+    async def test_failed_disabled_verification_release_retains_recovery_without_regating(
+        self,
+    ):
+        self.config.update(verification=False, unverified_role=None, verified_role=None)
+        self.guild.get_role = Mock(return_value=None)
+        self.cog.safe_role = Mock(return_value=False)
+        self.cog.store.set_state(1, "pending", 10, {"joined": time.time()})
+        self.cog._restore_gate = AsyncMock(return_value=False)
+        self.assertFalse(await self.cog.release_pending(self.member))
+        self.cog._apply_gate.assert_not_awaited()
+        self.assertIsNotNone(self.cog.store.get_state(1, "pending", 10))
+
+    async def test_quarantine_release_does_not_restore_disabled_unverified_role(self):
+        unverified = self.role(43)
+        self.config.update(verification=False, unverified_role=43)
+        self.guild.get_role = Mock(
+            side_effect={
+                42: self.original_role,
+                43: unverified,
+                44: self.quarantine_role,
+            }.get
+        )
+        self.member.roles = [self.default_role, self.quarantine_role]
+        self.cog.store.set_state(
+            1, "quarantine", 10, {"roles": [42, 43], "pending": {"joined": 1}}
+        )
+        self.cog._restore_gate = AsyncMock(return_value=True)
+        self.assertEqual(
+            await self.cog.release_member(self.member), "Quarantine released."
+        )
+        self.assertEqual(
+            self.member.edit.call_args.kwargs["roles"], [self.original_role]
+        )
+        self.assertIsNone(self.cog.store.get_state(1, "pending", 10))
+
     async def test_completed_challenge_cannot_be_replayed(self):
         self.cog._challenges[(1, 10)] = {
             "token": "token",

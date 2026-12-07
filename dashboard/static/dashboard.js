@@ -151,6 +151,13 @@
         icon: "ticket",
         module: "tickets",
       },
+      webhooks: {
+        title: "Webhooks",
+        eyebrow: "MESSAGE COMPOSER",
+        description:
+          "Create custom messages and embeds, preview them, and send with your own webhook.",
+        icon: "send",
+      },
       economy: {
         title: "Economy",
         eyebrow: "COMMUNITY ENGAGEMENT",
@@ -173,6 +180,7 @@
       "overview",
       "welcome",
       "tickets",
+      "webhooks",
       "economy",
       "setup",
       "antinuke",
@@ -196,7 +204,7 @@
         {
           title: "Server protection",
           description:
-            "Create dedicated protection roles before enabling security.",
+            "Setup creates a quarantine role and log channel automatically. These overrides are optional.",
           fields: [
             field(
               "enabled",
@@ -208,31 +216,13 @@
               "log_channel",
               "Security log channel",
               "channel",
-              "Security incidents and configuration changes are recorded here.",
+              "Setup creates a private log channel if none is configured. You can choose a different destination later.",
             ),
             field(
               "quarantine_role",
               "Quarantine role",
               "role",
-              "Dedicated role for members who are isolated for review.",
-            ),
-            field(
-              "unverified_role",
-              "Unverified role",
-              "role",
-              "Applied to new members waiting for verification.",
-            ),
-            field(
-              "verified_role",
-              "Verified role",
-              "role",
-              "Applied after successful verification.",
-            ),
-            field(
-              "verification_channel",
-              "Verification channel",
-              "channel",
-              "The channel where members can access the verification panel.",
+              "Setup creates this role for you. Select an existing safe role only if you want an override.",
             ),
           ],
         },
@@ -411,31 +401,34 @@
       ],
       verification: [
         {
-          title: "Member verification",
+          title: "Member verification (optional)",
+          description:
+            "Base protection works without verification. Enable this module only if you want new members to pass a challenge.",
           fields: [
             field(
               "verification",
-              "Require verification",
+              "Require member verification",
               "toggle",
-              "New human members must complete the verification challenge.",
+              "Optional opt-in. Leave this off to protect your server without requiring a join challenge.",
             ),
             field(
               "verification_channel",
               "Verification channel",
               "channel",
-              "The public channel containing your verification button.",
+              "Leave blank to create a verification channel automatically, or choose an existing channel. Setup creates any missing verification roles and enables this optional module.",
+              { emptyLabel: "Create a verification channel automatically" },
             ),
             field(
               "unverified_role",
               "Unverified role",
               "role",
-              "Applied to members waiting for verification.",
+              "Created automatically when you post a verification panel. No manual role selection is needed.",
             ),
             field(
               "verified_role",
               "Verified role",
               "role",
-              "Applied after successful verification.",
+              "Created automatically for successful verification. You can override it with an existing safe role.",
             ),
             number(
               "verification_timeout_minutes",
@@ -641,6 +634,14 @@
       },
       transcripts: { items: [], loaded: false, loading: false, error: "" },
     };
+    const webhooks = window.SSupportWebhooks({
+      api,
+      context: () => ({ guildId: state.guildId, page: state.page, online: state.bot.online, busy: busy() }),
+      escape,
+      notice: showNotice,
+      performAction,
+      refreshActions: updateActions,
+    });
     const modulePaths = {
       welcome: "settings",
       security: "security",
@@ -665,7 +666,7 @@
       );
     }
     function anyDirty() {
-      return Object.keys(state.modules).some(isDirty);
+      return webhooks.isDirty() || Object.keys(state.modules).some(isDirty);
     }
     function busy() {
       return state.loading || state.saving || state.action;
@@ -711,7 +712,7 @@
         }));
         if (!response.ok) {
           if (response.status === 401) showLogin();
-          if (response.status === 403 && path !== "/api/logout")
+          if (response.status === 403 && path !== "/api/logout" && !path.includes("/webhooks"))
             window.location.assign("/servers");
           const error = new Error(
             payload.error || "The request could not be completed.",
@@ -786,6 +787,7 @@
       state.saving = false;
       state.action = false;
       state.csrf = "";
+      webhooks.reset();
       state.generation += 1;
       $("boot-screen").hidden = true;
       $("workspace").hidden = true;
@@ -876,6 +878,7 @@
       state.loading = true;
       state.metadata = null;
       state.modules = {};
+      webhooks.reset();
       state.posts = {};
       state.openTickets.clear();
       state.recovery = {
@@ -982,7 +985,7 @@
         ["select", "role", "channel", "category"].includes(spec.type)
       ) {
         const choices = spec.choices || [
-          ["", `Choose a ${spec.type}\u2026`],
+          ["", spec.emptyLabel || `Choose a ${spec.type}\u2026`],
           ...optionsFor(spec.type, [value]).map((choice) => [
             choice.id,
             choice.label,
@@ -1098,12 +1101,8 @@
       const steps = [
         [
           "Set up protection",
-          "Create the roles that keep your server secure.",
-          Boolean(
-            security?.quarantine_role &&
-            security?.verified_role &&
-            security?.unverified_role,
-          ),
+          "Prepare quarantine and logging. Verification is optional.",
+          Boolean(state.modules.security?.status.setup_ready),
         ],
         [
           "Welcome your members",
@@ -1124,11 +1123,13 @@
       const groups = [
         [
           "Protection roles",
-          (status.role_checks || []).map((item) => [
-            item.label,
-            item.name || "Not configured",
-            item.ready,
-          ]),
+          (status.role_checks || [])
+            .filter((item) => item.setting === "quarantine_role")
+            .map((item) => [
+              item.label,
+              item.name || "Created by setup",
+              item.ready,
+            ]),
         ],
         [
           "Discord permissions",
@@ -1140,18 +1141,20 @@
         ],
         [
           "Channels",
-          (status.channel_checks || []).map((item) => [
-            item.label,
-            item.name
-              ? `#${item.name}`
-              : item.required
-                ? "Not configured"
-                : "Optional",
-            item.ready || !item.required,
-          ]),
+          (status.channel_checks || [])
+            .filter((item) => item.setting === "log_channel")
+            .map((item) => [
+              item.label,
+              item.name
+                ? `#${item.name}`
+                : item.required
+                  ? "Not configured"
+                  : "Optional",
+              item.ready || !item.required,
+            ]),
         ],
       ];
-      return `<section class="panel"><div class="panel-header"><div><h2>Readiness checks</h2><p>Live role, channel, and permission checks for this server.</p></div>${badge(status.setup_ready ? "Ready" : "Needs attention", status.setup_ready ? "good" : "warning")}</div><div class="panel-body">${groups.map(([title, items]) => (items.length ? `<div class="checks-group"><h3>${title}</h3>${items.map(([label, detail, ready]) => `<div class="check-row"><span class="check-indicator${ready ? " ready" : ""}">${icon(ready ? "check" : "info")}</span><span>${escape(label)}</span><small>${escape(detail)}</small></div>`).join("")}</div>` : "")).join("") || '<p class="auxiliary-empty">Run setup to create the protection roles and check required Discord permissions.</p>'}</div><div class="panel-footer"><span>${Number(status.retry_count || 0)} restriction retries awaiting repair</span><span>${Number(status.quarantined || 0)} quarantined / ${Number(status.pending || 0)} pending verification</span></div></section>`;
+      return `<section class="panel" id="base-protection-readiness"><div class="panel-header"><div><h2>Base protection readiness</h2><p>Quarantine, logging, and the permissions used by your protection modules.</p></div>${badge(status.setup_ready ? "Ready" : "Needs attention", status.setup_ready ? "good" : "warning")}</div><div class="panel-body">${groups.map(([title, items]) => (items.length ? `<div class="checks-group"><h3>${title}</h3>${items.map(([label, detail, ready]) => `<div class="check-row"><span class="check-indicator${ready ? " ready" : ""}">${icon(ready ? "check" : "info")}</span><span>${escape(label)}</span><small>${escape(detail)}</small></div>`).join("")}</div>` : "")).join("") || '<p class="auxiliary-empty">Run setup to create quarantine and logging. Verification resources are optional and configured separately.</p>'}</div><div class="panel-footer"><span>${Number(status.retry_count || 0)} restriction retries awaiting repair</span><span>${Number(status.quarantined || 0)} quarantined / ${Number(status.pending || 0)} pending verification</span></div></section>`;
     }
     function renderRecovery() {
       const data = state.recovery;
@@ -1256,11 +1259,46 @@
         }
       }
     }
+    function renderProtectionModules() {
+      const settings = draft("security");
+      const status = state.modules.security.status;
+      const modules = [
+        ["antinuke", "Administrative action protection"],
+        ["antiraid", "Join surge and account screening"],
+        ["automod", "Message, mention, and content filters"],
+        ["verification", "Optional join challenge / independent opt-in"],
+      ];
+      return `<section class="panel" id="protection-modules"><div class="panel-header"><div><h2>Choose your modules</h2><p>Each protection has its own switch and thresholds. Verification is optional.</p></div></div>${modules
+        .map(([key, detail]) => {
+          const active = settings.enabled && settings[key];
+          const verificationIssue =
+            key === "verification" &&
+            settings.verification &&
+            !status.verification_ready;
+          return `<button class="module-row" data-page="${key}"><span class="module-icon">${icon(pages[key].icon)}</span><span class="module-copy"><strong>${pages[key].title}${key === "verification" ? " (optional)" : ""}</strong><small>${detail}</small></span>${badge(verificationIssue ? "Review setup" : active ? "Enabled" : key === "verification" ? "Optional / off" : "Paused", verificationIssue ? "warning" : active ? "good" : "off")}${icon("arrow")}</button>`;
+        })
+        .join("")}</section>`;
+    }
+    function renderVerificationReadiness() {
+      const status = state.modules.security.status;
+      const enabled = state.modules.security.saved.verification;
+      const items = [
+        ...(status.role_checks || []).filter((item) =>
+          ["unverified_role", "verified_role"].includes(item.setting),
+        ),
+        ...(status.channel_checks || []).filter(
+          (item) => item.setting === "verification_channel",
+        ),
+      ];
+      return `<section class="panel" id="verification-readiness"><div class="panel-header"><div><h2>Verification readiness</h2><p>${enabled ? "Checks for your enabled verification module." : "Optional resources are prepared when you post a verification panel."}</p></div>${badge(enabled ? (status.verification_ready ? "Ready" : "Needs attention") : "Not enabled", enabled ? (status.verification_ready ? "good" : "warning") : "off")}</div><div class="panel-body padded"><p class="field-help">${enabled ? "New members are required to verify. Review any missing module resources below." : "Your server can use Anti-Nuke, Anti-Raid, and auto moderation without these resources."}</p>${items.map((item) => `<div class="check-row"><span class="check-indicator${item.ready ? " ready" : !enabled ? " optional" : ""}">${icon(item.ready ? "check" : "info")}</span><span>${escape(item.label)}</span><small>${item.name ? escape(item.name) : !enabled ? "Created when enabled" : "Needs repair"}</small></div>`).join("")}</div></section>`;
+    }
     function securityActionPanel() {
-      if (state.page === "setup")
-        return `<section class="panel"><div class="panel-header"><div><h2>Protection setup</h2><p>Create or repair dedicated roles and channel restrictions.</p></div></div><div class="panel-body"><div class="action-row setup-actions"><p>Setup creates protection roles and applies channel permissions. It also enables server protection. Save or discard security edits first.</p><button class="button primary" data-action="setup-security">Set up protection</button><button class="button secondary" data-action="repair-security">Repair &amp; retry</button></div></div></section>`;
+      if (state.page === "setup") {
+        const ready = state.modules.security.status.setup_ready;
+        return `<section class="panel setup-start" id="base-protection-setup"><div class="panel-header"><div><h2>Set up protection</h2><p>Automatic setup, just like the /security setup command.</p></div>${badge(ready ? "Base ready" : "Start here", ready ? "good" : "off")}</div><div class="panel-body"><div class="action-row setup-actions"><p>Create or repair the quarantine role, security log channel, and protection permissions in one step. No role or channel selection is required. Verification stays optional and is only prepared if you already enabled it.</p><button class="button primary" data-action="setup-security">${ready ? "Run protection setup" : "Set up protection"}</button><button class="button secondary" data-action="repair-security">Repair &amp; retry</button></div>${isDirty("security") ? '<p class="setup-draft-note">Setup uses your saved security policy. Other unsaved edits will remain drafts after setup completes.</p>' : ""}</div></section>`;
+      }
       if (state.page === "verification")
-        return `<section class="panel"><div class="panel-header"><div><h2>Verification panel</h2><p>Post a persistent verification button to your saved channel.</p></div></div><div class="panel-body"><div class="action-row"><p>Posting updates the channel gate and enables verification. Save a verification channel first.</p><button class="button secondary" data-action="post-verification">Post verification panel</button></div></div></section>`;
+        return `<section class="panel"><div class="panel-header"><div><h2>Verification panel</h2><p>Opt in when a verification gate fits your community.</p></div>${badge(draft("security").verification ? "Enabled" : "Optional / off", draft("security").verification ? "good" : "off")}</div><div class="panel-body"><div class="action-row"><p>Set up verification to create any missing roles and post the panel. Leave the channel blank to create one automatically, or select an existing channel above. This enables verification; it is not needed for base protection. Other unsaved security edits remain drafts.</p><button class="button secondary" data-action="post-verification">Set up verification</button></div></div></section>${renderVerificationReadiness()}`;
       if (state.page === "antiraid") {
         const status = state.modules.security.status;
         const active = Boolean(status.raid_active || status.raid?.active);
@@ -1273,7 +1311,7 @@
       const aside = {
         setup: [
           "A solid foundation",
-          "Setup creates or repairs dedicated protection roles and channel restrictions. Place the bot above these roles and grant the permissions shown in the checks.",
+          "One setup action creates quarantine and logging automatically. The optional verification module has a separate setup flow. Place the bot above the roles it manages.",
           "Review before releasing",
           "Use member recovery to release quarantined members or manually verify trusted arrivals. Repair retries failed restrictions without changing your protection switches.",
         ],
@@ -1297,7 +1335,7 @@
         ],
         verification: [
           "Set up the gate first",
-          "Run protection setup to create safe roles, then select a verification channel and post its panel. The bot configures permissions for the unverified role.",
+          "Verification is optional. Run base protection setup first, then use Set up verification to create its roles, channel, and panel automatically. You can also choose an existing channel.",
           "When verification is disabled",
           "Pending member gates are released where permissions allow. Quarantined members remain restricted until reviewed and released.",
         ],
@@ -1309,7 +1347,7 @@
         ],
       }[state.page];
       const problems = state.modules.security.status.problems || [];
-      return `${state.page !== "setup" ? `<div class="master-banner${settings.enabled ? " good" : ""}">${icon("shield")}<span>${settings.enabled ? "Server protection is enabled. Your saved module settings are active." : "The server protection master switch is off. Module settings will take effect once protection is enabled."}</span><button class="text-button" data-page="setup">${settings.enabled ? "Manage" : "Enable protection"}</button></div>` : ""}${problems.length ? `<div class="master-banner">${icon("info")}<span>${escape(problems.join(" "))}</span></div>` : ""}<div class="section-layout"><div class="form-stack">${securitySections[state.page].map((section) => panel("security", section)).join("")}${securityActionPanel()}${state.page === "setup" ? renderSecurityChecks() + renderRecovery() : ""}</div><aside class="section-aside">${note(aside[0], aside[1], pages[state.page].icon)}${note(aside[2], aside[3])}</aside></div>`;
+      return `${state.page !== "setup" ? `<div class="master-banner${settings.enabled ? " good" : ""}">${icon("shield")}<span>${settings.enabled ? "Server protection is enabled. Your saved module settings are active." : "The server protection master switch is off. Module settings will take effect once protection is enabled."}</span><button class="text-button" data-page="setup">${settings.enabled ? "Manage" : "Enable protection"}</button></div>` : ""}${problems.length ? `<div class="master-banner">${icon("info")}<span>${escape(problems.join(" "))}</span></div>` : ""}<div class="section-layout"><div class="form-stack">${state.page === "setup" ? securityActionPanel() : ""}${securitySections[state.page].map((section) => panel("security", section)).join("")}${state.page !== "setup" ? securityActionPanel() : ""}${state.page === "setup" ? renderProtectionModules() + renderSecurityChecks() + renderRecovery() : ""}</div><aside class="section-aside">${note(aside[0], aside[1], pages[state.page].icon)}${note(aside[2], aside[3])}</aside></div>`;
     }
     function renderGeneral() {
       return `<div class="section-layout"><div class="form-stack">${generalSections[state.page].map((section) => panel("general", section)).join("")}</div><aside class="section-aside">${state.page === "economy" ? note("A sustainable economy", "Rewards apply to future claims. Starting balances apply to new accounts. Changing settings does not rewrite balances or transaction history.", "coins") + note("Choose useful limits", "Work reward limits must fit within the transaction limit. Cooldowns use seconds so you can tune short events and longer reward cycles precisely.") : note("Your bot, your defaults", "Command prefixes are specific to this server. The activity is shared across the whole bot and updates all connected servers.", "settings") + note("Counting without the noise", "Ignore command channels, spam channels, or bot-focused roles. New counting settings affect future messages; existing counts are preserved.")}</aside></div>`;
@@ -1685,9 +1723,11 @@
               ? renderWelcome()
               : state.page === "tickets"
                 ? renderTickets()
-                : module === "security"
-                  ? renderSecurity()
-                  : renderGeneral();
+                : state.page === "webhooks"
+                  ? webhooks.render()
+                  : module === "security"
+                    ? renderSecurity()
+                    : renderGeneral();
       $("page-content").innerHTML = html;
       $("page-content").classList.remove("page-enter");
       void $("page-content").offsetWidth;
@@ -1705,7 +1745,9 @@
         $("preview-image").hidden = true;
       });
       renderPreview();
+      webhooks.preview();
       updateActions();
+      if (state.page === "webhooks") webhooks.enter();
     }
     function navigate(page) {
       if (busy() || !pages[page]) return;
@@ -1760,19 +1802,16 @@
       )) {
         const action = button.dataset.action;
         const cleanSecurityRequired = [
-          "setup-security",
           "repair-security",
           "recover-member",
-          "post-verification",
           "toggle-raid",
         ].includes(action);
         if (cleanSecurityRequired)
-          button.disabled =
-            locked ||
-            !state.bot.online ||
-            isDirty("security") ||
-            (action === "post-verification" &&
-              !draft("security")?.verification_channel);
+          button.disabled = locked || !state.bot.online || isDirty("security");
+        if (action === "setup-security")
+          button.disabled = locked || !state.bot.online;
+        if (action === "post-verification")
+          button.disabled = locked || !state.bot.online;
         if (action === "test-welcome")
           button.disabled =
             locked ||
@@ -1791,6 +1830,7 @@
             );
         }
       }
+      webhooks.updateActions(locked);
     }
     function changeInput(input) {
       if (busy() || !input.dataset.module || !input.dataset.path) return;
@@ -1914,6 +1954,20 @@
         state.action = false;
         updateActions();
       }
+    }
+    async function refreshSecurityPreservingDraft(previous, appliedKeys = []) {
+      await refreshMetadata();
+      const payload = await api(endpoint("security"));
+      storeModule("security", payload);
+      for (const [key, value] of Object.entries(previous.draft)) {
+        if (
+          !appliedKeys.includes(key) &&
+          JSON.stringify(value) !== JSON.stringify(previous.saved[key])
+        ) {
+          state.modules.security.draft[key] = clone(value);
+        }
+      }
+      render();
     }
     async function refreshMetadata() {
       const metadata = await api(endpoint("welcome"));
@@ -2051,41 +2105,50 @@
           await reloadModule("tickets", true);
           return result;
         }, "Ticket panel published to Discord.");
-      } else if (module === "security" && !isDirty("security")) {
+      } else if (module === "security") {
         if (action === "setup-security") {
           if (
+            isDirty("security") &&
             !window.confirm(
-              "Create or repair protection roles, apply channel restrictions, and enable security for this server?",
+              "Set up and enable base protection using your saved security policy? The bot creates quarantine and logging automatically. Disabled verification stays off, and other unsaved edits remain drafts.",
             )
           )
             return;
+          const previous = clone(state.modules.security);
           await performAction(async () => {
             const result = await api(endpoint("security") + "/setup", {
               method: "POST",
               timeout: 135000,
               body: {},
             });
-            await refreshMetadata();
-            await reloadModule("security", true);
+            await refreshSecurityPreservingDraft(previous, ["enabled"]);
             return result;
-          }, "Protection roles and channel restrictions are ready.");
+          }, "Base protection is ready. Verification remains an independent optional module.");
         } else if (action === "post-verification") {
+          const channelId = draft("security").verification_channel;
           if (
             !window.confirm(
-              "Post a verification button in the selected channel and enable the member verification gate?",
+              channelId
+                ? "Create any missing verification roles, post the panel to the selected channel, and enable member verification? Other unsaved security edits will remain drafts."
+                : "Create any missing verification roles and channel, post the panel, and enable member verification? Other unsaved security edits will remain drafts.",
             )
           )
             return;
+          const previous = clone(state.modules.security);
           await performAction(async () => {
             const result = await api(endpoint("security") + "/panel", {
               method: "POST",
               timeout: 135000,
-              body: { channel_id: draft("security").verification_channel },
+              body: channelId ? { channel_id: channelId } : {},
             });
-            await reloadModule("security", true);
+            await refreshSecurityPreservingDraft(previous, [
+              "verification",
+              "verification_channel",
+            ]);
             return result;
-          }, "Verification panel posted.");
+          }, "Verification panel posted and the optional verification module enabled.");
         } else if (action === "toggle-raid") {
+          if (isDirty("security")) return;
           const active = button.dataset.active === "true";
           if (
             active &&
@@ -2237,7 +2300,9 @@
       const tab = event.target.closest("[data-event]");
       const token = event.target.closest("[data-placeholder]");
       const search = event.target.closest("[data-search-page]");
+      const webhookAction = event.target.closest("[data-webhook-action]");
       if (page) navigate(page.dataset.page);
+      else if (webhookAction) webhooks.action(webhookAction);
       else if (action) handleAction(action);
       else if (tab && !busy()) {
         state.event = tab.dataset.event;
@@ -2263,6 +2328,7 @@
     });
     $("page-content").addEventListener("input", (event) => {
       const input = event.target;
+      if (webhooks.change(input)) return;
       if (input.dataset.colorFor) {
         const target = $(input.dataset.colorFor);
         target.value =
@@ -2283,6 +2349,7 @@
     });
     $("page-content").addEventListener("change", (event) => {
       const input = event.target;
+      if (webhooks.change(input)) return;
       if (input.dataset.postChannel !== undefined) {
         state.posts[Number(input.dataset.postChannel)] = input.value;
         updateActions();
