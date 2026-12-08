@@ -1,3 +1,4 @@
+{% from '_assets.html' import static_asset -%}
 <!doctype html>
 <html lang="en" data-theme="light">
   <head>
@@ -12,10 +13,10 @@
     <link rel="icon" type="image/png" href="{{ url_for('brand_logo') }}" />
     <link
       rel="stylesheet"
-      href="{{ url_for('static', filename='dashboard.css') }}"
+      href="{{ static_asset('dashboard.css') }}"
     />
-    <script src="{{ url_for('static', filename='webhooks.js') }}"></script>
-    <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+    <script src="{{ static_asset('webhooks.js') }}"></script>
+    <script src="{{ static_asset('dashboard.js') }}"></script>
   </head>
   <body>
     <noscript>

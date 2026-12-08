@@ -97,7 +97,7 @@ Sign in to the dashboard, open a server you administer, and choose **Webhooks** 
 
     4. Some JSON logic.
 
-    5. Help command auto-detecting cogs and commands logic.
+    5. Logic for help command auto-detecting cogs and it's commands.
 
 - Almost all other commands, logics and files was made by me and/or referred from the internet and not made by AI.
 

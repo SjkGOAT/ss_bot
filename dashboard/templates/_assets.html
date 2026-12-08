@@ -1,0 +1,4 @@
+{# Bump this release when CSS, JS, or their template contracts change. #}
+{% macro static_asset(filename) -%}
+  {{- url_for('static', filename=filename, v='20261208-2') -}}
+{%- endmacro %}

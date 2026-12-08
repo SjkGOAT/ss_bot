@@ -1,3 +1,4 @@
+{% from '_assets.html' import static_asset -%}
 <!doctype html>
 <html lang="en" data-theme="light">
   <head>
@@ -12,13 +13,13 @@
     <link rel="icon" type="image/png" href="{{ url_for('brand_logo') }}" />
     <link
       rel="stylesheet"
-      href="{{ url_for('static', filename='dashboard.css') }}"
+      href="{{ static_asset('dashboard.css') }}"
     />
     <link
       rel="stylesheet"
-      href="{{ url_for('static', filename='public.css') }}"
+      href="{{ static_asset('public.css') }}"
     />
-    <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+    <script src="{{ static_asset('dashboard.js') }}"></script>
   </head>
   <body class="home-page">
     <a class="skip-link" href="#home-main">Skip to content</a>
@@ -124,8 +125,7 @@
             <a
               class="button primary"
               href="{{ '/servers' if authenticated|default(false) else '/login' }}"
-              >{{ 'Open dashboard' if authenticated|default(false) else 'Sign in
-              with Discord' }}<svg class="icon" aria-hidden="true">
+              >{{ 'Open dashboard' if authenticated|default(false) else 'Sign in with Discord' }}<svg class="icon" aria-hidden="true">
                 <use href="#i-arrow" /></svg
             ></a>
             <a
@@ -365,8 +365,7 @@
         <a
           class="button primary"
           href="{{ '/servers' if authenticated|default(false) else '/login' }}"
-          >{{ 'Your servers' if authenticated|default(false) else 'Sign in with
-          Discord' }}<svg class="icon" aria-hidden="true">
+          >{{ 'Your servers' if authenticated|default(false) else 'Sign in with Discord' }}<svg class="icon" aria-hidden="true">
             <use href="#i-arrow" /></svg
         ></a>
       </section>
