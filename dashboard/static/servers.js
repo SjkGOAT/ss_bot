@@ -2,7 +2,16 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { guilds: [], csrf: "", loading: false, filter: "all" };
+  const state = {
+    guilds: [],
+    csrf: "",
+    authenticated: null,
+    loading: false,
+    loaded: false,
+    failed: false,
+    signingOut: false,
+    filter: "all",
+  };
   const inviteBase =
     "https://discord.com/oauth2/authorize?client_id=1485587541129429052";
   const escape = (value) =>
@@ -28,32 +37,64 @@
     }
   }
   async function request(path, method = "GET") {
-    const response = await fetch(path, {
-      method,
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        ...(method !== "GET" ? { "X-CSRF-Token": state.csrf } : {}),
-      },
-    });
-    if (response.status === 401) {
-      window.location.assign("/login");
-      throw new Error("Your session has expired. Sign in with Discord again.");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch(path, {
+        method,
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {
+          Accept: "application/json",
+          ...(method !== "GET" ? { "X-CSRF-Token": state.csrf } : {}),
+        },
+      });
+      if (response.status === 401) expireSession();
+      const payload = await response.json().catch(() => {
+        throw new Error("The dashboard returned an unexpected response. Try refreshing.");
+      });
+      if (!response.ok)
+        throw new Error(
+          payload.error || "Could not load your servers. Please try again.",
+        );
+      return payload;
+    } catch (error) {
+      if (error.name === "AbortError")
+        throw new Error("The request timed out. Try refreshing your servers.");
+      if (error instanceof TypeError)
+        throw new Error("Could not reach the dashboard. Check your connection and try again.");
+      throw error;
+    } finally {
+      clearTimeout(timeout);
     }
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok)
-      throw new Error(
-        payload.error || "Could not load your servers. Please try again.",
-      );
-    return payload;
+  }
+  function expireSession() {
+    state.authenticated = false;
+    state.csrf = "";
+    state.guilds = [];
+    state.loaded = false;
+    $("servers-logout").disabled = true;
+    updateProfile(null);
+    render();
+  }
+  function showError(message) {
+    const notice = $("servers-error");
+    notice.textContent = message;
+    if (state.authenticated === false) {
+      const signIn = document.createElement("a");
+      signIn.href = "/login";
+      signIn.textContent = "Sign in with Discord";
+      notice.append(" ", signIn);
+    }
+    notice.hidden = false;
   }
   function updateProfile(user) {
     $("servers-user-name").textContent =
       user?.display_name || user?.username || "Discord account";
     $("servers-user-handle").textContent = user?.username
       ? `@${user.username}`
-      : "Signed in with Discord";
+      : state.authenticated === false ? "Not signed in" : "Signed in with Discord";
     const avatar = $("servers-user-avatar");
     const url = imageUrl(user?.avatar_url);
     avatar.textContent = url
@@ -80,9 +121,9 @@
     const inviteable = state.guilds.filter(
       (guild) => guild.can_manage && !guild.bot_installed,
     );
-    $("servers-count-all").textContent = state.guilds.length;
-    $("servers-count-manage").textContent = manageable.length;
-    $("servers-count-invite").textContent = inviteable.length;
+    $("servers-count-all").textContent = state.loaded ? state.guilds.length : "—";
+    $("servers-count-manage").textContent = state.loaded ? manageable.length : "—";
+    $("servers-count-invite").textContent = state.loaded ? inviteable.length : "—";
     const guilds = state.guilds.filter(
       (guild) =>
         (!query || guild.name.toLowerCase().includes(query)) &&
@@ -108,8 +149,11 @@
         return `<article class="server-card" data-guild-id="${escape(guild.id)}"><div class="server-card-top">${avatar}${badge}</div><h2>${escape(guild.name)}</h2><p>${guild.member_count !== null && guild.member_count !== undefined ? `${Number(guild.member_count).toLocaleString()} members` : guild.can_manage ? "Your server workspace" : "A community you belong to"}</p><div class="server-card-action">${action}</div></article>`;
       })
       .join("");
-    $("servers-result-count").textContent = `${guilds.length} servers shown.`;
-    $("servers-empty").hidden = guilds.length > 0 || state.loading;
+    $("servers-result-count").textContent = state.loaded
+      ? `${guilds.length} ${guilds.length === 1 ? "server" : "servers"} shown.${state.failed ? " Refresh failed; showing the last loaded list." : ""}`
+      : "";
+    $("servers-empty").hidden =
+      guilds.length > 0 || state.loading || state.failed || !state.loaded;
     $("servers-empty-title").textContent = state.guilds.length
       ? "No matching servers"
       : "No servers to show yet";
@@ -124,20 +168,35 @@
     });
   }
   async function load() {
-    if (state.loading) return;
+    if (state.loading || state.signingOut) return;
     state.loading = true;
+    state.failed = false;
     $("servers-refresh").disabled = true;
     $("servers-error").hidden = true;
     $("servers-loading").hidden = false;
     $("servers-empty").hidden = true;
     try {
+      const session = await request("/api/session");
+      if (state.signingOut) return;
+      if (session.authenticated !== true) {
+        expireSession();
+        throw new Error("Your session has expired.");
+      }
+      state.authenticated = true;
+      state.csrf = session.csrf_token || "";
+      updateProfile(session.user);
+      $("servers-logout").disabled = !state.csrf;
       const payload = await request("/api/servers");
+      if (state.signingOut) return;
       state.guilds = payload.guilds || [];
-      state.csrf = payload.csrf_token || "";
+      state.csrf = payload.csrf_token || state.csrf;
+      state.loaded = true;
       updateProfile(payload.user);
     } catch (error) {
-      $("servers-error").textContent = error.message;
-      $("servers-error").hidden = false;
+      if (!state.signingOut) {
+        state.failed = true;
+        showError(error.message);
+      }
     } finally {
       state.loading = false;
       $("servers-loading").hidden = true;
@@ -159,16 +218,18 @@
   $("servers-search").addEventListener("input", render);
   $("servers-refresh").addEventListener("click", load);
   $("servers-logout").addEventListener("click", async () => {
-    if (state.loading) return;
+    if (state.signingOut || !state.csrf) return;
+    state.signingOut = true;
     $("servers-logout").disabled = true;
     try {
       await request("/api/logout", "POST");
       window.location.assign("/");
     } catch (error) {
-      $("servers-error").textContent = error.message;
-      $("servers-error").hidden = false;
-      $("servers-logout").disabled = false;
+      state.signingOut = false;
+      showError(error.message);
+      $("servers-logout").disabled = !state.csrf;
     }
   });
+  $("servers-logout").disabled = true;
   load();
 })();

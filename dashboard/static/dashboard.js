@@ -16,12 +16,10 @@
   mediaTheme.addEventListener("change", applyTheme);
 
   document.addEventListener("DOMContentLoaded", () => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     document.querySelectorAll("[data-theme-select]").forEach((select) => {
       select.value = theme;
       select.addEventListener("change", () => {
         theme = select.value;
-        document.documentElement.classList.add("theme-changing");
         applyTheme();
         try {
           localStorage.setItem(themeKey, theme);
@@ -29,28 +27,8 @@
         document.querySelectorAll("[data-theme-select]").forEach((picker) => {
           picker.value = theme;
         });
-        setTimeout(
-          () => document.documentElement.classList.remove("theme-changing"),
-          220,
-        );
       });
     });
-    if ("IntersectionObserver" in window && !reducedMotion.matches) {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries)
-            if (entry.isIntersecting) {
-              entry.target.classList.add("is-visible");
-              observer.unobserve(entry.target);
-            }
-        },
-        { threshold: 0.12 },
-      );
-      document.querySelectorAll(".reveal").forEach((element) => {
-        element.classList.add("will-reveal");
-        observer.observe(element);
-      });
-    }
     if (!document.getElementById("workspace")) return;
     const $ = (id) => document.getElementById(id);
     const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -716,12 +694,6 @@
         }));
         if (!response.ok) {
           if (response.status === 401) showLogin();
-          if (
-            response.status === 403 &&
-            path !== "/api/logout" &&
-            !path.includes("/webhooks")
-          )
-            window.location.assign("/servers");
           const error = new Error(
             payload.error || "The request could not be completed.",
           );
@@ -790,6 +762,9 @@
     function showLogin(
       message = "Your Discord session has expired. Sign in again to continue.",
     ) {
+      $("login-title").textContent = "Sign in to continue.";
+      $("discord-login").hidden = false;
+      $("session-retry").hidden = true;
       state.authenticated = false;
       state.loading = false;
       state.saving = false;
@@ -804,6 +779,9 @@
       closeNavigation();
     }
     async function acceptSession(session) {
+      $("session-retry").hidden = true;
+      $("discord-login").hidden = false;
+      $("login-error").hidden = true;
       state.authenticated = Boolean(session.authenticated);
       state.csrf = session.csrf_token || "";
       state.canManageBot = session.can_manage_bot === true;
@@ -1046,7 +1024,9 @@
       const stats = [
         [
           "Members",
-          Number(guild.member_count || 0).toLocaleString(),
+          guild.member_count == null
+            ? "\u2014"
+            : Number(guild.member_count).toLocaleString(),
           "People in your community",
           "users",
         ],
@@ -1054,8 +1034,10 @@
           "Active protections",
           `${protections}${security ? " / 4" : ""}`,
           security?.enabled
-            ? "Security is monitoring your server"
-            : "Server protection is paused",
+            ? "Enabled in security settings"
+            : security
+              ? "Server protection is paused"
+              : "Security settings unavailable",
           "shield",
         ],
         [
@@ -1105,7 +1087,7 @@
         ["webhooks", "Custom messages and embeds for your channels", true],
         [
           "economy",
-          "Rewards and a healthy server economy",
+          "Member rewards, balances, and cooldowns",
           general?.economy.enabled,
         ],
       ];
@@ -1136,15 +1118,14 @@
       ];
       const dirty = Object.keys(state.modules).filter(isDirty);
       return `${dirty.length ? `<div class="master-banner">${icon("info")}<span>Unsaved ${dirty.map((module) => escape(moduleLabels[module])).join(", ")} settings. Your drafts stay here as you navigate.</span></div>` : ""}
-        <section class="overview-welcome">
-          <span class="overview-server-mark">${icon("shield")}</span>
-          <div class="overview-server-copy"><span class="overview-caption">SERVER WORKSPACE</span><h2>${escape(guild.name)}</h2><p>${ready ? "Protection resources are configured. Review individual modules below." : "Finish security setup to prepare quarantine, logging, and permissions."}</p></div>
+        <section class="overview-summary" aria-label="Server configuration">
+          <div><span class="overview-caption">CONNECTED SERVER</span><h2>${escape(guild.name)}</h2><p>${ready ? "Protection resources are configured. Review your modules and their saved settings below." : "Set up quarantine, logging, and permissions to prepare your server protection."}</p></div>
           <button class="button ${ready ? "secondary" : "primary"}" data-page="setup">${ready ? "Review security" : "Set up security"}${icon("arrow")}</button>
         </section>
-        <div class="stats-grid">${stats.map(([label, value, detail, symbol]) => `<div class="stat"><div class="stat-label">${label}${icon(symbol)}</div><strong class="stat-value">${value}</strong><div class="stat-detail">${detail}</div></div>`).join("")}</div>
-        <div class="section-heading"><h2>Server modules</h2><span>Open a module to configure its settings</span></div>
-        <div class="overview-grid">${groups.map(([title, description, entries]) => `<section class="panel module-group"><div class="panel-header"><div><h2>${title}</h2><p>${description}</p></div><span class="module-count">${entries.length} modules</span></div>${entries.map(([key, detail, enabled]) => `<button class="module-row" data-page="${key}"><span class="module-icon">${icon(pages[key].icon)}</span><span class="module-copy"><strong>${pages[key].title}</strong><small>${detail}</small></span>${badge(enabled === undefined || enabled === null ? "Unavailable" : key === "webhooks" ? "Available" : enabled ? "Enabled" : "Disabled", enabled ? "good" : "off")}${icon("arrow")}</button>`).join("")}</section>`).join("")}</div>
-        <section class="setup-card"><div class="section-heading"><h2>Configuration checklist</h2><span>${steps.filter((step) => step[2]).length} of ${steps.length} complete</span></div><div class="setup-checklist">${steps.map(([title, description, done, page], index) => `<button class="setup-item" data-page="${page}"><span class="step-number${done ? " done" : ""}">${done ? icon("check") : index + 1}</span><span><strong>${title}</strong><small>${description}</small></span>${icon("arrow")}</button>`).join("")}</div></section>`;
+        <div class="stats-grid" aria-label="Server details">${stats.map(([label, value, detail]) => `<div class="stat"><div class="stat-label">${label}</div><strong class="stat-value">${value}</strong><div class="stat-detail">${detail}</div></div>`).join("")}</div>
+        <div class="overview-body"><section aria-labelledby="modules-title"><div class="section-heading"><h2 id="modules-title">Modules</h2><span>Configuration &amp; status</span></div>
+          <div class="module-directory">${groups.map(([title, description, entries]) => `<section aria-label="${title}"><h3 class="module-group-title">${title}<span>${entries.length} modules</span></h3>${entries.map(([key, detail, enabled]) => `<button class="module-row" data-page="${key}"><span class="module-icon">${icon(pages[key].icon)}</span><span class="module-copy"><strong>${pages[key].title}</strong><small>${detail}</small></span>${badge(enabled === undefined || enabled === null ? "Unavailable" : key === "webhooks" ? "Available" : enabled ? "Enabled" : "Disabled", enabled ? "good" : "off")}${icon("arrow")}</button>`).join("")}</section>`).join("")}</div>
+        </section><aside class="setup-card" aria-labelledby="checklist-title"><div class="section-heading"><h2 id="checklist-title">Configuration checklist</h2><span>${steps.filter((step) => step[2]).length} of ${steps.length} complete</span></div><div class="setup-checklist">${steps.map(([title, description, done, page], index) => `<button class="setup-item" data-page="${page}"><span class="step-number${done ? " done" : ""}">${done ? icon("check") : index + 1}</span><span><strong>${title}</strong><small>${description}</small></span>${icon("arrow")}</button>`).join("")}</div><p class="setup-footnote">Settings are specific to this server. Changes take effect when you save.</p></aside></div>`;
     }
 
     function renderSecurityChecks() {
@@ -1379,7 +1360,7 @@
       return `${state.page !== "setup" ? `<div class="master-banner${settings.enabled ? " good" : ""}">${icon("shield")}<span>${settings.enabled ? "Server protection is enabled. Your saved module settings are active." : "The server protection master switch is off. Module settings will take effect once protection is enabled."}</span><button class="text-button" data-page="setup">${settings.enabled ? "Manage" : "Enable protection"}</button></div>` : ""}${problems.length ? `<div class="master-banner">${icon("info")}<span>${escape(problems.join(" "))}</span></div>` : ""}<div class="section-layout"><div class="form-stack">${state.page === "setup" ? securityActionPanel() + renderSecurityChecks() : ""}${securitySections[state.page].map((section) => panel("security", section)).join("")}${state.page !== "setup" ? securityActionPanel() : ""}${state.page === "setup" ? renderProtectionModules() + renderRecovery() : ""}</div><aside class="section-aside">${note(aside[0], aside[1], pages[state.page].icon)}${note(aside[2], aside[3])}</aside></div>`;
     }
     function renderGeneral() {
-      return `<div class="section-layout"><div class="form-stack">${generalSections[state.page].map((section) => panel("general", section)).join("")}</div><aside class="section-aside">${state.page === "economy" ? note("A sustainable economy", "Rewards apply to future claims. Starting balances apply to new accounts. Changing settings does not rewrite balances or transaction history.", "coins") + note("Choose useful limits", "Work reward limits must fit within the transaction limit. Cooldowns use seconds so you can tune short events and longer reward cycles precisely.") : note("Your bot, your defaults", "Command prefixes are specific to this server. The activity is shared across the whole bot and updates all connected servers.", "settings") + note("Counting without the noise", "Ignore command channels, spam channels, or bot-focused roles. New counting settings affect future messages; existing counts are preserved.")}</aside></div>`;
+      return `<div class="section-layout"><div class="form-stack">${generalSections[state.page].map((section) => panel("general", section)).join("")}</div><aside class="section-aside">${state.page === "economy" ? note("A sustainable economy", "Rewards apply to future claims. Starting balances apply to new accounts. Changing settings does not rewrite balances or transaction history.", "coins") + note("Choose useful limits", "Work reward limits must fit within the transaction limit. Cooldowns use seconds so you can tune short events and longer reward cycles precisely.") : note("Configuration scope", "Command prefixes are specific to this server. The activity is shared across the whole bot and updates all connected servers.", "settings") + note("Message counting", "Ignore command channels, spam channels, or bot-focused roles. New counting settings affect future messages; existing counts are preserved.")}</aside></div>`;
     }
     function welcomeSections(event = state.event) {
       const prefix = `${event}.`;
@@ -1519,7 +1500,7 @@
         )
         .join(
           "",
-        )}</div><aside class="preview-aside"><div class="preview-label">LIVE PREVIEW<span class="badge">SAMPLE MEMBER</span></div><div class="discord-preview"><div id="preview-channel" class="preview-channel"></div><div class="preview-message"><div id="preview-avatar" class="avatar preview-avatar">S</div><div class="preview-message-body"><div class="preview-author"><strong id="preview-bot-name">${escape(state.bot.name || "SSupport")}</strong><span class="app-label">APP</span><time>Today at 12:00</time></div><div id="preview-content" class="preview-content"></div><div id="preview-embed" class="preview-embed"><div id="preview-thumbnail" class="avatar preview-thumbnail">A</div><div id="preview-embed-author" class="embed-author"></div><h3 id="preview-embed-title"></h3><div id="preview-embed-description" class="embed-description"></div><img id="preview-image" class="preview-image" alt="Embed image preview" hidden/><div id="preview-embed-footer" class="embed-footer"></div></div></div></div></div><p class="preview-caption">A close approximation of your Discord message. Placeholders use a sample member named Alex.</p><button class="button secondary preview-test" data-action="test-welcome">${icon("arrow")}Send a test to Discord</button><p class="field-help">Tests use your saved settings and selected channel. Save changes before testing.</p><div style="margin-top:28px">${note("Every arrival is a first impression", "Keep it brief, give members one useful next step, and preview your message before turning it on.", "wave")}</div></aside></div>`;
+        )}</div><aside class="preview-aside"><div class="preview-label">LIVE PREVIEW<span class="badge">SAMPLE MEMBER</span></div><div class="discord-preview"><div id="preview-channel" class="preview-channel"></div><div class="preview-message"><div id="preview-avatar" class="avatar preview-avatar">S</div><div class="preview-message-body"><div class="preview-author"><strong id="preview-bot-name">${escape(state.bot.name || "SSupport")}</strong><span class="app-label">APP</span><time>Today at 12:00</time></div><div id="preview-content" class="preview-content"></div><div id="preview-embed" class="preview-embed"><div id="preview-thumbnail" class="avatar preview-thumbnail">A</div><div id="preview-embed-author" class="embed-author"></div><h3 id="preview-embed-title"></h3><div id="preview-embed-description" class="embed-description"></div><img id="preview-image" class="preview-image" alt="Embed image preview" hidden/><div id="preview-embed-footer" class="embed-footer"></div></div></div></div></div><p class="preview-caption">A close approximation of your Discord message. Placeholders use a sample member named Alex.</p><button class="button secondary preview-test" data-action="test-welcome">${icon("arrow")}Send a test to Discord</button><p class="field-help">Tests use your saved settings and selected channel. Save changes before testing.</p><div style="margin-top:28px">${note("Message guidelines", "Give members one useful next step. Preview your message before enabling it.", "wave")}</div></aside></div>`;
     }
     function sampleTemplate(value) {
       const guild = state.metadata.guild;
@@ -1529,7 +1510,10 @@
         display_name: "Alex",
         user_id: "123456789012345678",
         server: guild.name,
-        member_count: Number(guild.member_count || 0).toLocaleString(),
+        member_count:
+          guild.member_count == null
+            ? "\u2014"
+            : Number(guild.member_count).toLocaleString(),
         avatar: "",
         server_icon: guild.icon_url || "",
       };
@@ -1729,7 +1713,7 @@
                   )}</select><p class="field-help">Save this panel before publishing to Discord.</p></div><div class="ticket-post-actions"><button class="button danger small" data-action="remove-ticket" data-index="${index}">Delete panel</button><button class="button secondary small" data-action="post-ticket" data-index="${index}">${item.panel_message_id ? "Refresh panel" : "Post panel"}</button></div></div></details>`;
               })
               .join("")
-          : `<section class="panel empty-tickets">${icon("ticket")}<h2>A better way to offer support.</h2><p>Create your first panel so members can open a private conversation with your team.</p><button class="button secondary" data-action="add-ticket">${icon("plus")}Create your first panel</button></section>`
+          : `<section class="panel empty-tickets">${icon("ticket")}<h2>No ticket panels</h2><p>Create your first panel so members can open a private conversation with your team.</p><button class="button secondary" data-action="add-ticket">${icon("plus")}Create your first panel</button></section>`
       }<div class="resource-note">${icon("info")}<span>Each panel has its own staff roles, ticket limit, and channel template. Saving updates existing published panels. Deleting a panel retires its posted message; active ticket conversations are preserved.</span></div>${renderTranscripts()}`;
     }
     function render() {
@@ -1776,9 +1760,6 @@
           `<nav class="section-nav" aria-label="On this page"><h2>On this page</h2>${links}</nav>`,
         );
       }
-      $("page-content").classList.remove("page-enter");
-      void $("page-content").offsetWidth;
-      $("page-content").classList.add("page-enter");
       $("page-content")
         .querySelectorAll("details[data-ticket-index]")
         .forEach((details) =>
@@ -2589,14 +2570,23 @@
       if (!document.hidden) pollSession();
     });
     navigation();
-    api("/api/session")
-      .then(acceptSession)
-      .catch((error) => {
+    async function initializeSession() {
+      $("boot-screen").hidden = false;
+      $("login-screen").hidden = true;
+      try {
+        await acceptSession(await api("/api/session"));
+      } catch (error) {
         showLogin(
-          "We could not reconnect to your dashboard. You can try signing in again.",
+          "The dashboard could not check your session. Retry to reconnect.",
         );
+        $("login-title").textContent = "Connection unavailable";
+        $("discord-login").hidden = true;
+        $("session-retry").hidden = false;
         $("login-error").textContent = error.message;
         $("login-error").hidden = false;
-      });
+      }
+    }
+    $("session-retry").addEventListener("click", initializeSession);
+    initializeSession();
   });
 })();
